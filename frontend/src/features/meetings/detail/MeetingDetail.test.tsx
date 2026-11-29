@@ -226,6 +226,46 @@ test("a processed meeting loads its notes", async () => {
   expect(await screen.findByText("Saved notes")).toBeInTheDocument();
 });
 
+test("notes list linked context meetings and retain the recorded name of a deleted one", async () => {
+  // Arrange
+  serveContent([
+    noteRead({
+      context_meetings: [
+        { meeting_id: "context-one", name: "Planning" },
+        { meeting_id: "context-two", name: "Research" },
+        { meeting_id: null, name: "Removed meeting" },
+      ],
+    }),
+  ]);
+
+  // Act
+  renderDetail();
+
+  // Assert
+  expect(await screen.findByRole("link", { name: "Planning" })).toHaveAttribute(
+    "href",
+    "/meetings/context-one",
+  );
+  expect(screen.getByRole("link", { name: "Research" })).toHaveAttribute(
+    "href",
+    "/meetings/context-two",
+  );
+  expect(screen.getByText("Removed meeting").closest("a")).toBeNull();
+});
+
+test("notes explain when no context meetings were used", async () => {
+  // Arrange
+  serveContent([noteRead({ context_meetings: [] })]);
+
+  // Act
+  renderDetail();
+
+  // Assert
+  expect(
+    await screen.findByText("These notes were generated without context meetings."),
+  ).toBeInTheDocument();
+});
+
 test("notes render as Markdown, without their markup characters", async () => {
   // Arrange
   serveContent();

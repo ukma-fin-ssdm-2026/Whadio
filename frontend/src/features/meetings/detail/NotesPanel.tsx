@@ -1,5 +1,14 @@
 import AutorenewOutlinedIcon from "@mui/icons-material/AutorenewOutlined";
-import { Alert, Box, Button, Card, CircularProgress, Stack, Typography } from "@mui/material";
+import {
+  Alert,
+  Box,
+  Button,
+  Card,
+  CircularProgress,
+  Link as MuiLink,
+  Stack,
+  Typography,
+} from "@mui/material";
 import { type ReactNode, useState } from "react";
 import type { NoteRead } from "@/shared/api/types";
 import { formatDate, titleCase } from "@/shared/lib/format";
@@ -149,6 +158,32 @@ export function NotesPanel({
           </Alert>
         )}
         <NotesContent meeting={meeting} notes={notes} shown={shown} loading={loading} />
+        {shown && (
+          <Box>
+            <Typography variant="h3" sx={{ mb: 1 }}>
+              Context meetings
+            </Typography>
+            {shown.context_meetings.length === 0 ? (
+              <Typography color="textSecondary">
+                These notes were generated without context meetings.
+              </Typography>
+            ) : (
+              <Stack component="ul" sx={{ m: 0, pl: 2.5, gap: 0.5 }}>
+                {shown.context_meetings.map((contextMeeting) => (
+                  <li key={contextMeeting.meeting_id ?? contextMeeting.name}>
+                    {contextMeeting.meeting_id ? (
+                      <MuiLink href={`/meetings/${contextMeeting.meeting_id}`}>
+                        {contextMeeting.name}
+                      </MuiLink>
+                    ) : (
+                      <Typography component="span">{contextMeeting.name}</Typography>
+                    )}
+                  </li>
+                ))}
+              </Stack>
+            )}
+          </Box>
+        )}
       </Stack>
       {/* Not gated on canRegenerate: a refusal as already running must outlive the reload. */}
       {dialogOpen && (
