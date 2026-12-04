@@ -1,6 +1,6 @@
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
@@ -8,6 +8,7 @@ from ..access_policy.repositories import AccessRepository
 from ..access_policy.services import AccessPolicy
 from ..accounts.contracts import UserProfile
 from ..accounts.password_resets import (
+    RESET_MAIL_COOLDOWN,
     PasswordResetCleanupService,
     PasswordResetRenewal,
     RenewedPasswordReset,
@@ -139,6 +140,10 @@ class AccountLinkRenewal:
         self._recipients: IRecipientDirectory = recipients
         self._public_url: str = public_url
         self._now: Callable[[], datetime] = now
+
+    @property
+    def email_window(self) -> timedelta:
+        return RESET_MAIL_COOLDOWN
 
     async def renew(self, notice: AccountLinkNotice) -> AccountLinkMail | None:
         match notice:

@@ -3,12 +3,13 @@ from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import override
+from typing import Final, override
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
 
 from .repositories import (
+    ACCOUNT_LINK_KINDS,
     AccountLinkHistory,
     IAccountLinkHistory,
     INotificationOutbox,
@@ -136,11 +137,17 @@ class InMemoryNotificationOutbox(INotificationOutbox, IOutboxDrain, IAccountLink
         )
 
     @override
-    async def remove_finished(self, before: datetime, max_attempts: int) -> int:
+    async def remove_finished(
+        self, before: datetime, max_attempts: int, account_links_before: datetime
+    ) -> int:
         finished = [
             stored.notice_id
             for stored in self.notices.values()
-            if (stored.sent_at is not None and stored.sent_at < before)
+            if (
+                stored.sent_at is not None
+                and stored.sent_at < before
+                and (stored.kind not in ACCOUNT_LINK_KINDS or stored.sent_at < account_links_before)
+            )
             or (
                 stored.sent_at is None
                 and stored.attempts >= max_attempts
@@ -169,12 +176,23 @@ class FixedRecipientDirectory(IRecipientDirectory):
         return self._recipients.get(user_id)
 
 
+NO_WINDOW: Final = timedelta(0)
+
+
 class FixedAccountLinks(IAccountLinks):
     """Answers every renewal with `mail`; None stands for a used, reissued or expired link."""
 
-    def __init__(self, mail: AccountLinkMail | None = None) -> None:
+    def __init__(
+        self, mail: AccountLinkMail | None = None, email_window: timedelta = NO_WINDOW
+    ) -> None:
         self.mail: AccountLinkMail | None = mail
         self.renewed: list[AccountLinkNotice] = []
+        self._email_window: timedelta = email_window
+
+    @property
+    @override
+    def email_window(self) -> timedelta:
+        return self._email_window
 
     @override
     async def renew(self, notice: AccountLinkNotice) -> AccountLinkMail | None:

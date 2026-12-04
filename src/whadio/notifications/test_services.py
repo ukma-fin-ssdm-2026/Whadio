@@ -516,6 +516,36 @@ def test_notice_sent_within_the_retention_is_kept() -> None:
     assert list(subject.outbox.notices) == [notice_id]
 
 
+def test_sent_account_link_is_kept_for_its_email_window_however_short_the_retention() -> None:
+    # Arrange
+    subject = delivery(
+        settings=OutboxSettings(retention=timedelta(minutes=1)),
+        account_links=FixedAccountLinks(RENEWED_REGISTRATION, timedelta(minutes=20)),
+    )
+    notice_id = subject.reserve("registration", None, REGISTRATION)
+    subject.drain()
+    subject.clock.advance(timedelta(minutes=20))
+    # Act
+    asyncio.run(subject.drainer.remove_finished())
+    # Assert
+    assert list(subject.outbox.notices) == [notice_id]
+
+
+def test_sent_account_link_is_removed_once_its_email_window_has_passed() -> None:
+    # Arrange
+    subject = delivery(
+        settings=OutboxSettings(retention=timedelta(minutes=1)),
+        account_links=FixedAccountLinks(RENEWED_REGISTRATION, timedelta(minutes=20)),
+    )
+    subject.reserve("registration", None, REGISTRATION)
+    subject.drain()
+    subject.clock.advance(timedelta(minutes=20, seconds=1))
+    # Act
+    asyncio.run(subject.drainer.remove_finished())
+    # Assert
+    assert subject.outbox.notices == {}
+
+
 def test_unsent_notice_still_retried_is_kept_past_the_retention() -> None:
     # Arrange
     subject = delivery(
