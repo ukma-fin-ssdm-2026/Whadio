@@ -246,7 +246,7 @@ def test_cleanup_removes_notices_sent_and_given_up_before_the_cutoff(
         await outbox.reschedule(given_up, now)
         await outbox.reschedule(given_up, now)
         # Act
-        await outbox.remove_finished(now + timedelta(days=1), 2)
+        await outbox.remove_finished(now + timedelta(days=1), 2, now + timedelta(days=1))
         rows = await session.scalars(
             select(NotificationOutbox.dedupe_key).where(
                 NotificationOutbox.dedupe_key.startswith(prefix)
@@ -478,3 +478,33 @@ def test_last_sent_is_the_latest_acceptance_whatever_the_order() -> None:
     history = account_link_history(((NoticeKind.RESET_LINK, payload, at) for at in sent), now)
     # Assert
     assert history.last_sent_at == now + timedelta(minutes=2)
+
+
+@pytest.mark.slow
+def test_cleanup_keeps_an_account_link_until_its_own_cutoff(async_database: AsyncDatabase) -> None:
+    # Arrange
+    now = datetime.now(UTC)
+    prefix = f"test:{uuid4()}"
+
+    async def scenario(session: AsyncSession) -> set[str]:
+        recipient, _ = await AsyncDatabase.add_workspace(session)
+        outbox = NotificationOutboxRepository(session)
+        notices: list[tuple[str, Notice]] = [
+            ("activity", FINISHED),
+            ("account-link", reset_notice(now)),
+        ]
+        for name, notice in notices:
+            key = f"{prefix}:{name}"
+            await outbox.reserve(recipient, key, notice)
+            await outbox.mark_sent(await notice_id(session, key), now - timedelta(minutes=2))
+        # Act
+        await outbox.remove_finished(now - timedelta(minutes=1), 2, now - timedelta(minutes=20))
+        rows = await session.scalars(
+            select(NotificationOutbox.dedupe_key).where(
+                NotificationOutbox.dedupe_key.startswith(prefix)
+            )
+        )
+        return set(rows)
+
+    # Assert
+    assert async_database.run(scenario) == {f"{prefix}:account-link"}

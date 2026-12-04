@@ -50,6 +50,11 @@ class AccountLinkMail:
 
 
 class IAccountLinks(Protocol):
+    @property
+    def email_window(self) -> timedelta:
+        """How long after the relay accepted an account-link email Accounts still reads it."""
+        ...
+
     async def renew(self, notice: AccountLinkNotice, /) -> AccountLinkMail | None:
         """Give the link a new token in the caller's transaction, which invalidates earlier ones.
 
@@ -138,8 +143,11 @@ class NotificationDrainer:
 
     async def remove_finished(self) -> int:
         async with self._transactions.transaction() as unit:
+            now, retention = self._now(), self._settings.retention
             return await unit.outbox.remove_finished(
-                self._now() - self._settings.retention, self._settings.max_attempts
+                now - retention,
+                self._settings.max_attempts,
+                now - max(retention, unit.account_links.email_window),
             )
 
     async def _claim(self) -> OutboxEntry | None:

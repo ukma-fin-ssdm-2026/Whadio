@@ -101,8 +101,14 @@ class IOutboxDrain(Protocol):
 
     async def record_failure(self, notice_id: UUID, error: str, retry_at: datetime, /) -> None: ...
 
-    async def remove_finished(self, before: datetime, max_attempts: int, /) -> int:
-        """Delete notices sent before `before`, and given-up ones reserved before it."""
+    async def remove_finished(
+        self, before: datetime, max_attempts: int, account_links_before: datetime, /
+    ) -> int:
+        """Delete notices sent before `before`, and given-up ones reserved before it.
+
+        An account-link notice also needs to be sent before `account_links_before`, so the
+        per-address email rule can still read it.
+        """
         ...
 
 
@@ -178,12 +184,20 @@ class NotificationOutboxRepository:
             .values(last_error=error, next_attempt_at=retry_at)
         )
 
-    async def remove_finished(self, before: datetime, max_attempts: int) -> int:
+    async def remove_finished(
+        self, before: datetime, max_attempts: int, account_links_before: datetime
+    ) -> int:
         removed = await self._session.scalars(
             delete(NotificationOutbox)
             .where(
                 or_(
-                    NotificationOutbox.sent_at < before,
+                    and_(
+                        NotificationOutbox.sent_at < before,
+                        or_(
+                            NotificationOutbox.kind.not_in(ACCOUNT_LINK_KINDS),
+                            NotificationOutbox.sent_at < account_links_before,
+                        ),
+                    ),
                     and_(
                         NotificationOutbox.sent_at.is_(None),
                         NotificationOutbox.attempts >= max_attempts,
