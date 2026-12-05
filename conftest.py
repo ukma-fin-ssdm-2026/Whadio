@@ -88,6 +88,18 @@ def database_settings() -> DatabaseSettings:
 BUILT_IN_LLM: Final = OllamaLlm(provider="ollama", model="test-model")
 
 
+class SavepointTransactions:
+    """Each transaction is a savepoint of `session`, which the test rolls back."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session: AsyncSession = session
+
+    @asynccontextmanager
+    async def transaction(self) -> AsyncGenerator[AsyncSession]:
+        async with self._session.begin_nested():
+            yield self._session
+
+
 def replace_cursor_key(cursor: str, key: str) -> str:
     token = ListToken.model_validate_json(
         base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
