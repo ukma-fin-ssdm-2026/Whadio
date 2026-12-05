@@ -11,6 +11,7 @@ import {
 import { type UseFormSetError, useForm } from "react-hook-form";
 import { z } from "zod";
 import type { ApiError } from "@/shared/api/errors";
+import type { Schemas } from "@/shared/api/types";
 import { FormTextField } from "@/shared/ui/FormTextField";
 import { useNotify } from "@/shared/ui/NotifyProvider";
 import { type GlossaryTerm, useAddTerm, useUpdateTerm } from "../api/glossary";
@@ -39,6 +40,15 @@ function showServerError(error: ApiError, setError: UseFormSetError<TermValues>)
     onField = true;
   }
   if (!onField) setError("root.server", { type: "server", message: error.message });
+}
+
+// Only what this edit changed, so a dialog opened earlier keeps another member's newer edits.
+function changedFields(term: GlossaryTerm, fields: TermValues): Schemas["TermPatch"] {
+  const changes: Schemas["TermPatch"] = {};
+  for (const name of FIELDS) {
+    if (fields[name] !== term[name]) changes[name] = fields[name];
+  }
+  return changes;
 }
 
 interface TermDialogProps {
@@ -74,8 +84,13 @@ export function TermDialog({ workspaceId, term, onClose }: TermDialogProps) {
   const submit = handleSubmit((values) => {
     if (pending) return;
     const fields = { ...values, preferred_form: values.preferred_form || values.term };
-    if (term) updateTerm.mutate({ termId: term.id, changes: fields }, handlers("Term updated."));
-    else addTerm.mutate(fields, handlers("Term added."));
+    if (!term) {
+      addTerm.mutate(fields, handlers("Term added."));
+      return;
+    }
+    const changes = changedFields(term, fields);
+    if (Object.keys(changes).length === 0) onClose();
+    else updateTerm.mutate({ termId: term.id, changes }, handlers("Term updated."));
   });
 
   return (

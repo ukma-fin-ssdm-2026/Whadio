@@ -4,7 +4,6 @@ import type { Schemas } from "@/shared/api/types";
 import { expectNoContent, unwrap } from "@/shared/api/unwrap";
 
 export type GlossaryTerm = Schemas["TermRead"];
-export type TermFields = Pick<Schemas["TermInput"], "term" | "preferred_form" | "description">;
 
 const glossaryKey = (workspaceId: string) => ["workspaces", workspaceId, "glossary"] as const;
 
@@ -50,7 +49,7 @@ export function useAddTerm(workspaceId: string) {
 export function useUpdateTerm(workspaceId: string) {
   const refresh = useRefreshGlossary(workspaceId);
   return useMutation({
-    mutationFn: ({ termId, changes }: { termId: string; changes: TermFields }) =>
+    mutationFn: ({ termId, changes }: { termId: string; changes: Schemas["TermPatch"] }) =>
       unwrap(
         apiClient.PATCH("/api/v1/workspaces/{workspace_id}/glossary-terms/{term_id}", {
           params: { path: { workspace_id: workspaceId, term_id: termId } },

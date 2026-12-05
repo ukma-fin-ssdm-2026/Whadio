@@ -151,7 +151,7 @@ export function GlossaryPanel({
       ) : terms.isLoadingError ? null : terms.data.length === 0 ? (
         <EmptyState
           title="No terms yet"
-          hint="Add the names and terms your team uses, so later transcriptions spell them right."
+          hint="Add the names and terms your team uses, with how to spell them."
         />
       ) : (
         <ListPanel label="Glossary terms">
