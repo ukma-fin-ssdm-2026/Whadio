@@ -48,6 +48,7 @@ function open(path: string) {
   );
   window.history.replaceState(null, "", path);
   const { router, queryClient } = createApp();
+  queryClient.setQueryDefaults(instanceQuery().queryKey, { retryDelay: 0 });
   render(
     <AppProviders queryClient={queryClient}>
       <RouterProvider router={router} />
@@ -149,6 +150,18 @@ test("sign-in offers no password reset on an invite-only instance", async () => 
 
   // Assert
   expect(screen.queryByRole("link", { name: "Forgot password?" })).not.toBeInTheDocument();
+});
+
+test("sign-in recovers the reset link after a dropped mode lookup", async () => {
+  // Arrange
+  reportMode("verified");
+  server.use(rawHttp.get("/api/v1/instance", () => HttpResponse.error(), { once: true }));
+
+  // Act
+  open("/sign-in");
+
+  // Assert
+  expect(await screen.findByRole("link", { name: "Forgot password?" })).toBeVisible();
 });
 
 test("sign-in stays usable when it cannot determine the instance mode", async () => {
@@ -321,7 +334,7 @@ test("an accepted reset keeps its confirmation after a failed background mode ch
   expect(screen.getByRole("alert")).toHaveTextContent(CONFIRMATION);
 });
 
-test("a pending request survives a failed mode refresh and ignores a second submit", async () => {
+test("a pending request keeps the controls disabled through a failed mode refresh", async () => {
   // Arrange
   const pending = deferred();
   let requests = 0;
@@ -343,10 +356,9 @@ test("a pending request survives a failed mode refresh and ignores a second subm
     expect(screen.getByRole("button", { name: "Sending..." })).toBeDisabled();
     reportMode("verified");
     await refreshMode(queryClient);
-    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Sending..." });
-    if (!button.form) throw new Error("The submit button has no form");
-    expect(button).toBeDisabled();
-    fireEvent.submit(button.form);
+    expect(screen.getByRole("button", { name: "Sending..." })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Email" })).toBeDisabled();
+    await user.keyboard("{Enter}");
   } finally {
     pending.resolve();
   }

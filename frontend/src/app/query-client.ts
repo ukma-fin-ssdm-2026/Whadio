@@ -4,6 +4,7 @@ import { ApiError } from "@/shared/api/errors";
 declare module "@tanstack/react-query" {
   interface Register {
     defaultError: ApiError;
+    queryMeta: { public?: boolean };
   }
 }
 

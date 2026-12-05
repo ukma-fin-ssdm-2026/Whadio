@@ -1,6 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Alert, Box, Button, Typography } from "@mui/material";
-import { type FormEvent, useRef } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { ApiError } from "@/shared/api/errors";
@@ -14,7 +13,7 @@ const requestSchema = z.object({
     .min(1, "Enter your email address")
     .max(254, "Enter an email address with at most 254 characters")
     // The API validates the full address, including account names with punctuation or Unicode.
-    .refine((email) => /^.+@.+$/.test(email), "Enter a valid email address"),
+    .refine((email) => /^[^@]+@.+$/.test(email), "Enter a valid email address"),
 });
 
 interface PasswordResetRequestFormProps {
@@ -26,7 +25,6 @@ export function PasswordResetRequestForm({
   onAccepted,
   onInviteOnly,
 }: PasswordResetRequestFormProps) {
-  const submitting = useRef(false);
   const { control, handleSubmit, setError, formState } = useForm({
     resolver: zodResolver(requestSchema),
     defaultValues: { email: "" },
@@ -52,19 +50,8 @@ export function PasswordResetRequestForm({
     }
   });
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (submitting.current) return;
-    submitting.current = true;
-    try {
-      await send(event);
-    } finally {
-      submitting.current = false;
-    }
-  }
-
   return (
-    <Box component="form" noValidate onSubmit={submit} sx={{ display: "grid", gap: "1.1rem" }}>
+    <Box component="form" noValidate onSubmit={send} sx={{ display: "grid", gap: "1.1rem" }}>
       <Typography color="textSecondary">
         Enter your email address to request a reset link.
       </Typography>
