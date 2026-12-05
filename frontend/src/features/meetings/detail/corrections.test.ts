@@ -14,6 +14,7 @@ const BASE = transcriptRead({
   segments: [
     segment("one", "We could run the summaries on Olama, next to Kuber Netis."),
     segment("two", "Olama runs on the github runner"),
+    segment("three", "Compile it with C plus plus, then test it in C sharp."),
   ],
 });
 
@@ -37,6 +38,17 @@ test("neighbouring replaced words are offered as one correction", () => {
 
   // Assert
   expect(found).toEqual([{ heard: "Kuber Netis", corrected: "Kubernetes" }]);
+});
+
+test("symbols that belong to a corrected term are kept", () => {
+  // Act
+  const found = correct(["three", "Compile it with C++, then test it in C#."]);
+
+  // Assert
+  expect(found).toEqual([
+    { heard: "C plus plus", corrected: "C++" },
+    { heard: "C sharp", corrected: "C#" },
+  ]);
 });
 
 test("a change of case is a correction", () => {

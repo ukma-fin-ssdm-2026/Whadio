@@ -8,8 +8,12 @@ export interface Correction {
 // A longer replacement reads as a rewritten sentence rather than a misheard term.
 const MAX_WORDS = 3;
 
+// Sentence punctuation only: symbols such as `+` and `#` belong to terms like C++ and C#.
+const OPENING = /^[("'«“‘[{¿¡]+/u;
+const CLOSING = /[)"'»”’\]}.,;:!?…]+$/u;
+
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
-const bare = (words: string[]) => words.join(" ").replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, "");
+const bare = (words: string[]) => words.join(" ").replace(OPENING, "").replace(CLOSING, "");
 
 function commonTails(before: string[], after: string[]) {
   const width = after.length + 1;
