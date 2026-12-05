@@ -11,23 +11,24 @@ commit's SHA. The job runs only while the repository variable `DEPLOY_HOST` is s
 The deploy key's `authorized_keys` entry forces one command, so the key can run `deploy.sh` and
 nothing else: no shell, no port forwarding. The script:
 
-1. refuses anything but a full SHA of a commit on `main`, and a second deploy at the same time;
+1. refuses anything but a full SHA of a commit on `main`, a commit without `deploy.sh` (deploying
+   it would remove the deploy key's command), and a second deploy at the same time;
 2. checks the commit out in `/opt/whadio` and writes `.env` from the `whadio-env` secret, with
    `IMAGE_TAG=<SHA>` added, so every `docker compose` command there uses the deployed images;
 3. pulls the images. If this fails, it puts the checkout and `.env` back, and the running stack is
    untouched;
 4. stops `web` and the scheduler, the only services that write to the database, and dumps it. The
    API is down from here until the new commit starts, usually for a minute or two, and every write
-   the running commit accepted is in the dump. If the dump fails, it starts the running commit
-   again;
+   the running commit accepted is in the dump. The new dump replaces an earlier one only once it is
+   complete. If the dump fails, it starts the running commit again;
 5. starts the stack and checks `https://app.whadio.com/health` through the VM's own nginx;
 6. if the new commit does not come up healthy, returns to the running commit, first restoring the
    dump when a migration ran, and fails the CI job. Writes the new commit accepted before its check
    failed belong to its schema and go with the restore;
 7. after a success, removes images unused for 7 days and dumps older than 7 days.
 
-If returning to the running commit fails at any point, the script says that the instance needs a
-manual fix and exits with status 2.
+If returning to the running commit fails at any point, or the database's revision cannot be read
+during it, the script says that the instance needs a manual fix and exits with status 2.
 
 ## One-time setup
 
@@ -211,7 +212,8 @@ rm -rf ~/Whadio
   instance" job shows the script's output.
 - **Rolling back.** Re-run the "Deploy the public instance" job of an earlier `main` run, or run
   `infra/deploy/deploy.sh SHA` as `deploy`. A commit older than the database's last migration does
-  not start: its migrations fail, and the script returns to the running commit.
+  not start: its migrations fail, and the script returns to the running commit. A commit from
+  before the deploy script existed is refused before anything changes.
 - **Changing the configuration.** Add a new version of the `whadio-env` secret, then deploy the
   running commit again as `deploy`:
   `cd /opt/whadio && infra/deploy/deploy.sh "$(git rev-parse HEAD)"`. Do not write `.env` by hand:

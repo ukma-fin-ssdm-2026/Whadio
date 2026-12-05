@@ -17,6 +17,7 @@ STUBS = {
 echo "git $*" >> "$LOG"
 case "$1" in
   merge-base) exit "${ANCESTOR_STATUS:-0}" ;;
+  cat-file) exit "${SCRIPT_STATUS:-0}" ;;
   rev-parse) echo "$RUNNING" ;;
 esac
 """,
@@ -39,7 +40,9 @@ esac
 echo "docker $*" >> "$LOG"
 case "$*" in
   "compose pull --quiet") exit "${PULL_STATUS:-0}" ;;
-  *psql*) cat "$STATE/revision" ;;
+  *psql*)
+    [ -f "$STATE/started" ] && [ -n "${LATE_REVISION_STATUS:-}" ] && exit "$LATE_REVISION_STATUS"
+    cat "$STATE/revision" ;;
   *pg_dump*) echo dump; exit "${DUMP_STATUS:-0}" ;;
   *pg_restore*) cat > /dev/null; touch "$STATE/restored"; exit "${RESTORE_STATUS:-0}" ;;
 esac
@@ -123,6 +126,14 @@ def test_commit_outside_main_is_refused(host: Host) -> None:
     assert result.returncode == 65
 
 
+def test_commit_without_the_deploy_script_is_refused_before_any_change(host: Host) -> None:
+    # Act
+    host.deploy(SCRIPT_STATUS="128")
+
+    # Assert
+    assert not any(call.startswith("git checkout") for call in host.calls())
+
+
 def test_failed_pull_keeps_the_running_configuration(host: Host) -> None:
     # Act
     host.deploy(PULL_STATUS="1")
@@ -147,6 +158,19 @@ def test_failed_backup_starts_the_running_commit_again(host: Host) -> None:
 
     # Assert
     assert host.calls()[-1] == f"docker compose up with IMAGE_TAG={RUNNING}"
+
+
+def test_failed_backup_keeps_the_earlier_backup_of_the_running_commit(host: Host) -> None:
+    # Arrange
+    backup = host.root / "home" / "backups" / f"{RUNNING}.dump"
+    backup.parent.mkdir()
+    backup.write_text("earlier backup")
+
+    # Act
+    host.deploy(DUMP_STATUS="1")
+
+    # Assert
+    assert backup.read_text() == "earlier backup"
 
 
 def test_unhealthy_commit_after_a_migration_restores_the_backup(host: Host) -> None:
@@ -182,6 +206,16 @@ def test_failed_restore_needs_a_manual_fix(host: Host) -> None:
 
     # Assert
     assert (result.returncode, "needs a manual fix" in result.stderr) == (2, True)
+
+
+def test_unknown_revision_during_a_rollback_needs_a_manual_fix_without_a_restore(
+    host: Host,
+) -> None:
+    # Act
+    result = host.deploy(HEALTH_STATUS="7", LATE_REVISION_STATUS="1")
+
+    # Assert
+    assert (result.returncode, host.restored()) == (2, False)
 
 
 def test_failed_restart_after_a_rollback_needs_a_manual_fix(host: Host) -> None:

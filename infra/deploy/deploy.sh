@@ -24,6 +24,10 @@ main() {
         echo "$sha is not on main" >&2
         return 65
     fi
+    if ! git cat-file -e "$sha:infra/deploy/deploy.sh" 2> /dev/null; then
+        echo "$sha has no infra/deploy/deploy.sh: deploying it would remove the deploy command" >&2
+        return 65
+    fi
 
     local previous revision dump
     previous=$(git rev-parse HEAD)
@@ -44,8 +48,11 @@ main() {
     # Only web and the scheduler write to the database: with them stopped, nothing commits after
     # the backup, so restoring it loses no write the running commit accepted.
     echo "Pausing writes and backing up the database"
+    # The dump replaces an earlier one of the same commit only once it is complete.
     if ! docker compose stop web scheduler || ! revision=$(database_revision) ||
-        ! docker compose exec -T postgres pg_dump --username=postgres --format=custom whadio > "$dump"; then
+        ! docker compose exec -T postgres pg_dump --username=postgres --format=custom whadio \
+            > "$dump.partial" || ! mv "$dump.partial" "$dump"; then
+        rm -f "$dump.partial"
         echo "Could not back up the database; restarting $previous" >&2
         if ! { switch_back "$previous" && start && healthy; }; then
             needs_manual_fix "$previous"
@@ -74,7 +81,10 @@ main() {
 # Returns to the running commit, restoring the backup first if a migration ran since.
 roll_back() {
     switch_back "$1" || return
-    if [[ $(database_revision) != "$2" ]]; then
+    local current
+    # A failed lookup must not read as a migration: the restore would erase writes for nothing.
+    current=$(database_revision) || return
+    if [[ $current != "$2" ]]; then
         echo "Restoring the database as it was before the migrations" >&2
         # --create drops and recreates the database, so tables a new migration added go too.
         if ! docker compose stop web scheduler ||
