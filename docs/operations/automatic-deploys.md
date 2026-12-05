@@ -190,7 +190,9 @@ gh variable set DEPLOY_HOST --repo ukma-fin-ssdm-2026/Whadio --body app.whadio.c
 ```
 
 The next push to `main` that changes code is deployed. Its run's "Deploy the public instance" job
-must succeed. Deleting the variable turns automatic deploys off again.
+must succeed. Deleting the variable turns automatic deploys off again. GitHub reads the variable
+when a run starts, so either change applies only to runs that start after it: a run already in
+progress keeps the value it started with.
 
 ### 11. Clean up
 
