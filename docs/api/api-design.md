@@ -240,17 +240,26 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 
 #### `POST /registrations` · Request a registration link
 
-- **Status:** Designed · **Caller:** public · **Success:** `202`, a fixed confirmation
+- **Status:** Implemented
+- **Caller:** public · **Success:** `202`, a fixed `message` with `Cache-Control: no-store`
+- **Body:** `email`, the address to register. Its part before the `@` must be ASCII.
 - **Rules:**
-  - Emails a single-use link valid for 24 hours. The account is created only when the link is
+  - Queues a single-use link valid for 24 hours. The account is created only when the link is
     used (FR-001).
   - The response is identical in every case, so it reveals nothing about the address:
     - a new address gets a registration link;
     - an address that already has an account gets a sign-in reminder with a password-reset
       link;
-    - a repeat within 20 minutes changes nothing, and the earlier link keeps working.
+    - a repeat changes nothing, and the earlier link keeps working, while the earlier email
+      waits to be sent or within 20 minutes of when the relay accepted the last registration or
+      reset email to that address;
+    - a later repeat queues a new link and invalidates the earlier one. An operator-issued link
+      sends no email, so it does not count.
+  - If the transaction to queue the email fails, the response is still `202`. The failure is
+    logged without request or token data.
 - **Errors:**
   - `403 INVITE_ONLY_INSTANCE`: the operator runs the instance invite-only.
+  - `503 INTEGRATION_UNAVAILABLE`: a required integration is unconfigured.
 
 #### `POST /registrations/{registration_id}/complete` · Create the account from a link
 
@@ -267,14 +276,26 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 
 #### `POST /password-resets` · Request a password-reset link
 
-- **Status:** Designed · **Caller:** public · **Success:** `202`, a fixed confirmation
+- **Status:** Implemented
+- **Caller:** public · **Success:** `202`, a fixed `message` with `Cache-Control: no-store`
+- **Body:** `email`, the account address.
 - **Rules:**
-  - Emails a single-use link valid for 1 hour (FR-048).
+  - Queues a single-use link valid for one hour from issuance (FR-048).
   - The response is the same whether or not the address has an account. An unknown address
     receives nothing.
-  - A repeat within 20 minutes changes nothing.
+  - If the transaction to queue the email fails, the response is still `202`. Its rollback
+    discards the mail reservation and preserves the earlier link and cooldown. The failure is
+    logged without request or token data.
+  - A repeat changes nothing while the earlier email waits to be sent with a link that has not
+    expired, or within 20 minutes of when the relay accepted it, however late that was.
+    Otherwise a new link is queued and the previous link is invalidated. Registration, reset and
+    reminder emails to one address share this rule, so it carries over when a registration
+    becomes an account. Redeeming the link leaves the cooldown in place.
+  - The scheduler sends the queued email and makes the link's token only then, so a link that
+    was used, issued again or expired while queued is not sent.
 - **Errors:**
   - `403 INVITE_ONLY_INSTANCE`: the operator runs the instance invite-only.
+  - `503 INTEGRATION_UNAVAILABLE`: a required integration is unconfigured.
 
 #### `POST /password-resets/{reset_id}/complete` · Set a new password from a link
 
@@ -289,7 +310,7 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
   - Password change, session revocation and link consumption share one transaction. Failed
     validation leaves all three unchanged. Sign-in and reset serialize on the account row so
     a sign-in using the old password cannot leave an active session after reset commits.
-  - The SPA completes operator-issued links at `/password-resets/{reset_id}` and then opens sign-in. The self-service request endpoint remains separate work (#189).
+  - The SPA completes links at `/password-resets/{reset_id}` and then opens sign-in.
 - **Errors:**
   - `404 LINK_INVALID`: the link cannot be used (section 6.3).
   - `422 VALIDATION_ERROR` on `password`: the password breaks the rule above.
@@ -1358,5 +1379,7 @@ Later revisions were assisted by OpenAI Codex and verified by author.
 OpenAI Codex implemented and verified the #180 dashboard and its API documentation update.
 
 The member endpoints (#184) were implemented with Claude Code and reviewed by the author.
+
+OpenAI Codex assisted with the #189 reset request endpoint and documentation.
 
 The upload preset contract (#362) was documented with OpenAI Codex.

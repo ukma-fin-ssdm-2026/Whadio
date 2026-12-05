@@ -4,10 +4,10 @@ State on 2026-11-01 at `main` commit `46af4d7`, for the midterm evaluation.
 
 ## Try the current product
 
-Whadio has no public evaluation instance yet; deployment is tracked in
-[#182](https://github.com/ukma-fin-ssdm-2026/Whadio/issues/182). The current product can be run
-locally with the [README setup](../../README.md#development), and recordings are processed after
-starting the [workers](../../README.md#running-the-workers). The
+The public instance runs at <https://app.whadio.com>, in `invite-only` mode; its deployment is
+tracked in [#182](https://github.com/ukma-fin-ssdm-2026/Whadio/issues/182). The current product
+can also be run locally with the [README setup](../../README.md#development), and recordings are
+processed after starting the [workers](../../README.md#running-the-workers). The
 [midterm demo video](../../Labs/midterm-presentation.txt) shows such a local run.
 
 ## End-to-end path

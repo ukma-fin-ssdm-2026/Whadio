@@ -142,7 +142,11 @@ Revision `0012` records a meeting's folder placement revision for conditional mo
 Revision `0013` adds the optional `meeting.initial_notes_template` with a CHECK for the fixed
 presets. Downgrade refuses to discard a preset for a meeting still queued or processing.
 
-The current head is `0013`.
+Revision `0014` adds registration links, password resets and sign-in reminders to the
+notification outbox. Only registration links have no recipient user ID. Downgrade refuses
+to discard unsent account links.
+
+The current head is `0014`.
 
 Cleanup passes use UUID keyset windows and advance after each batch, including failed or locked
 items. Each pass attempts each selected item at most once; failed items remain durable for the
@@ -208,8 +212,15 @@ initialization does not change an existing PostgreSQL role's password. Applicati
 not require the owner password, and neither connection string is stored in `alembic.ini`.
 
 `WHADIO_DB_HOST`, `WHADIO_DB_PORT`, and `WHADIO_DB_NAME` select the database for host-side commands.
-The database port must match `POSTGRES_PORT` if the Compose port has been overridden. Use
-`127.0.0.1` for host-side connections when IPv6 resolution of `localhost` is unavailable.
+The database port must match `POSTGRES_PORT` if the Compose port has been overridden.
+For the bundled Compose database, set `WHADIO_DB_HOST=127.0.0.1` in `.env` for host-side
+connections. Compose publishes PostgreSQL on IPv4 loopback. On Windows, `localhost`
+can try `::1` first and wait for a connection timeout before trying the published address.
+
+The application pool opens connections as needed. `WHADIO_DB_POOL_SIZE` controls how many
+connections it retains per runtime and `WHADIO_DB_MAX_OVERFLOW` controls how many temporary
+connections it can open beyond that. The defaults in `DatabaseSettings` keep the full pool
+capacity available for reuse. Migrations use a separate connection.
 
 From the repository root, with the intended database selected:
 
@@ -368,7 +379,7 @@ restoration refuses to overwrite subsequent moves and restores the surviving mee
 
 ## AI Usage
 
-OpenAI Codex documented the upload preset migration (#362).
+OpenAI Codex documented the upload preset (#362) and account mail (#188) migrations.
 
 This implementation guide was prepared and clarified with OpenAI Codex using the requirements,
 architecture, models, migrations, and tests. The author reviewed and edited the content, and the document is reviewed through a pull request before merging.
