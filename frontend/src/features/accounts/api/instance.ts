@@ -7,5 +7,4 @@ export const instanceQuery = () =>
     queryKey: ["accounts", "instance"],
     queryFn: ({ signal }) => unwrap(apiClient.GET("/api/v1/instance", { signal })),
     meta: { public: true },
-    retry: false,
   });
