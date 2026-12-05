@@ -24,23 +24,40 @@ const TERM_PATH = "/api/v1/workspaces/{workspace_id}/glossary-terms/{term_id}";
 
 type TermPage = ReturnType<typeof page<Schemas["TermRead"]>>;
 
-function serveGlossary(answer: (cursor: string | null) => TermPage = () => page([OWN, OTHERS])) {
+function serveGlossary(answer?: (cursor: string | null) => TermPage) {
+  let stored = [OWN, OTHERS];
   const sent: unknown[] = [];
   server.use(
     http.get(TERMS_PATH, ({ request, response }) =>
-      response(200).json(answer(new URL(request.url).searchParams.get("cursor"))),
+      response(200).json(
+        answer ? answer(new URL(request.url).searchParams.get("cursor")) : page(stored),
+      ),
     ),
     http.post(TERMS_PATH, async ({ request, response }) => {
       const body = await request.json();
       sent.push(body);
-      return response(201).json(termRead({ id: "new", term: body.term }));
+      const added = termRead({ ...body, id: "new", source_meeting_id: null });
+      stored = [...stored, added];
+      return response(201).json(added);
     }),
     http.patch(TERM_PATH, async ({ params, request, response }) => {
-      sent.push({ term: params.term_id, changes: await request.json() });
+      const changes = await request.json();
+      sent.push({ term: params.term_id, changes });
+      stored = stored.map((item) =>
+        item.id === params.term_id
+          ? {
+              ...item,
+              term: changes.term ?? item.term,
+              preferred_form: changes.preferred_form ?? item.preferred_form,
+              description: changes.description ?? item.description,
+            }
+          : item,
+      );
       return response(200).json(termRead({ id: params.term_id }));
     }),
     http.delete(TERM_PATH, ({ params, response }) => {
       sent.push({ removed: params.term_id });
+      stored = stored.filter(({ id }) => id !== params.term_id);
       return response(204).empty();
     }),
   );
@@ -273,6 +290,49 @@ test("an edit that changes nothing sends no request", async () => {
 
   // Assert
   expect(sent).toEqual([]);
+});
+
+const spellings = async () =>
+  within(await listed())
+    .getAllByRole("listitem")
+    .map((row) => rowText(row)[0]);
+
+test("an added term appears in the list", async () => {
+  // Arrange
+  serveGlossary();
+
+  // Act
+  await addTerm({ term: "Kubernetes" });
+  await screen.findByText("Kubernetes");
+
+  // Assert
+  expect(await spellings()).toEqual(["Ollama", "Whadio", "Kubernetes"]);
+});
+
+test("an edited term shows its new spelling in the list", async () => {
+  // Arrange
+  serveGlossary();
+
+  // Act
+  await editTerm("Whadio", { spelling: "Whadio app" });
+  await screen.findByText("Whadio app");
+
+  // Assert
+  expect(await spellings()).toEqual(["Ollama", "Whadio app"]);
+});
+
+test("a removed term leaves the list", async () => {
+  // Arrange
+  serveGlossary();
+  const { user } = renderPanel();
+
+  // Act
+  await user.click(await screen.findByRole("button", { name: "Remove Ollama" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Remove" }));
+  await waitFor(() => expect(screen.queryByText("Heard as Olama", { exact: false })).toBeNull());
+
+  // Assert
+  expect(await spellings()).toEqual(["Whadio"]);
 });
 
 test("a term from the second page can be removed once confirmed", async () => {
