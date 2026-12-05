@@ -340,8 +340,9 @@ jobs:
     name: Publish images
     needs: [changes, ci-passed]
     # Without a status function, a job skipped upstream by design would skip this one too;
-    # `CI passed` already judges those skips.
-    if: ${{ !cancelled() && needs.ci-passed.result == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && needs.changes.outputs.code == 'true' }}
+    # `CI passed` already judges those skips. Only a push publishes: a manual run would rebuild a
+    # published SHA tag with other contents.
+    if: ${{ !cancelled() && needs.ci-passed.result == 'success' && github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.code == 'true' }}
     permissions:
       contents: read
       packages: write
