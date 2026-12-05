@@ -25,16 +25,16 @@ function serveAdds(refuse: string | null = null) {
 }
 
 function renderSuggestions(suggestions = SUGGESTIONS) {
-  const onDone = vi.fn();
+  const onRemaining = vi.fn();
   const rendered = renderWithProviders(
     <GlossarySuggestions
       workspaceId="workspace"
       meetingId="meeting"
       suggestions={suggestions}
-      onDone={onDone}
+      onRemaining={onRemaining}
     />,
   );
-  return { ...rendered, onDone };
+  return { ...rendered, onRemaining };
 }
 
 async function review() {
@@ -58,13 +58,13 @@ test("the banner counts the corrections", () => {
 
 test("Not now dismisses the suggestions", async () => {
   // Arrange
-  const { user, onDone } = renderSuggestions();
+  const { user, onRemaining } = renderSuggestions();
 
   // Act
   await user.click(screen.getByRole("button", { name: "Not now" }));
 
   // Assert
-  expect(onDone).toHaveBeenCalledOnce();
+  expect(onRemaining).toHaveBeenCalledWith([]);
 });
 
 test("each correction is added with the meeting as its source", async () => {
@@ -91,14 +91,14 @@ test("each correction is added with the meeting as its source", async () => {
 test("adding every correction dismisses the suggestions", async () => {
   // Arrange
   serveAdds();
-  const { user, dialog, onDone } = await review();
+  const { user, dialog, onRemaining } = await review();
 
   // Act
   await user.click(addButton(dialog));
   await screen.findByText("Added 2 terms to the glossary.");
 
   // Assert
-  expect(onDone).toHaveBeenCalledOnce();
+  expect(onRemaining).toHaveBeenCalledWith([]);
 });
 
 test("an unchecked correction is not added", async () => {
@@ -188,4 +188,17 @@ test("only the refused corrections stay in the dialog", async () => {
       .getAllByRole("textbox", { name: "Term" })
       .map((field) => field.getAttribute("value")),
   ).toEqual(["Kuber Netis"]);
+});
+
+test("a refused correction is all that stays suggested", async () => {
+  // Arrange
+  serveAdds("Olama");
+  const { user, dialog, onRemaining } = await review();
+
+  // Act
+  await user.click(addButton(dialog));
+  await within(dialog).findByText("Already in the glossary");
+
+  // Assert
+  expect(onRemaining).toHaveBeenLastCalledWith([{ heard: "Olama", corrected: "Ollama" }]);
 });

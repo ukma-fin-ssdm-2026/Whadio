@@ -135,7 +135,7 @@ export function MeetingPage({
                 workspaceId={meeting.workspaceId}
                 meetingId={meeting.id}
                 suggestions={corrected}
-                onDone={() => setCorrected([])}
+                onRemaining={setCorrected}
               />
             )
           }

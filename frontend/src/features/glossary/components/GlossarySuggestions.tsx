@@ -57,11 +57,17 @@ interface ReviewProps {
   workspaceId: string;
   meetingId: string;
   suggestions: SuggestedTerm[];
-  onAdded: () => void;
+  onRemaining: (left: SuggestedTerm[]) => void;
   onClose: () => void;
 }
 
-function ReviewSuggestions({ workspaceId, meetingId, suggestions, onAdded, onClose }: ReviewProps) {
+function ReviewSuggestions({
+  workspaceId,
+  meetingId,
+  suggestions,
+  onRemaining,
+  onClose,
+}: ReviewProps) {
   const notify = useNotify();
   const addTerm = useAddTerm(workspaceId);
   const { control, handleSubmit, setError, formState } = useForm({
@@ -99,14 +105,11 @@ function ReviewSuggestions({ workspaceId, meetingId, suggestions, onAdded, onClo
     });
     const added = picked.length - refused.length;
     if (added > 0) notify(`Added ${countOf(added, "term")} to the glossary.`);
-    if (refused.length === 0) {
-      onAdded();
-      return;
-    }
     replace(refused.map(({ row }) => row));
     refused.forEach(({ message }, index) => {
       setError(`rows.${index}.term`, { type: "server", message });
     });
+    onRemaining(refused.map(({ row }) => ({ heard: row.term, corrected: row.preferred_form })));
   });
 
   return (
@@ -177,14 +180,14 @@ interface GlossarySuggestionsProps {
   workspaceId: string;
   meetingId: string;
   suggestions: SuggestedTerm[];
-  onDone: () => void;
+  onRemaining: (left: SuggestedTerm[]) => void;
 }
 
 export function GlossarySuggestions({
   workspaceId,
   meetingId,
   suggestions,
-  onDone,
+  onRemaining,
 }: GlossarySuggestionsProps) {
   const [reviewing, setReviewing] = useState(false);
   const count = suggestions.length;
@@ -211,7 +214,7 @@ export function GlossarySuggestions({
           Review
         </Button>
         <Tooltip title="Not now" arrow>
-          <IconButton aria-label="Not now" size="small" onClick={onDone}>
+          <IconButton aria-label="Not now" size="small" onClick={() => onRemaining([])}>
             <CloseIcon fontSize="small" />
           </IconButton>
         </Tooltip>
@@ -221,7 +224,7 @@ export function GlossarySuggestions({
           workspaceId={workspaceId}
           meetingId={meetingId}
           suggestions={suggestions}
-          onAdded={onDone}
+          onRemaining={onRemaining}
           onClose={() => setReviewing(false)}
         />
       )}
