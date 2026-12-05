@@ -22,7 +22,7 @@ import { countOf } from "@/shared/lib/plural";
 import { FormTextField } from "@/shared/ui/FormTextField";
 import { useNotify } from "@/shared/ui/NotifyProvider";
 import { useAddTerm } from "../api/glossary";
-import { termText } from "./term-text";
+import { fitsIn, tooLong } from "./term-text";
 
 export interface SuggestedTerm {
   heard: string;
@@ -32,14 +32,17 @@ export interface SuggestedTerm {
 const suggestionsForm = z.object({
   rows: z.array(
     z
-      .object({ selected: z.boolean(), term: termText(), preferred_form: termText() })
-      .refine(({ selected, term }) => !selected || term.length > 0, {
-        path: ["term"],
-        message: "Enter the term",
-      })
-      .refine(({ selected, preferred_form }) => !selected || preferred_form.length > 0, {
-        path: ["preferred_form"],
-        message: "Enter the spelling",
+      .object({ selected: z.boolean(), term: z.string().trim(), preferred_form: z.string().trim() })
+      .superRefine(({ selected, term, preferred_form }, context) => {
+        if (!selected) return;
+        const fields = [
+          ["term", term, "Enter the term"],
+          ["preferred_form", preferred_form, "Enter the spelling"],
+        ] as const;
+        for (const [path, value, missing] of fields) {
+          const message = !value ? missing : fitsIn(value) ? null : tooLong();
+          if (message) context.addIssue({ code: "custom", path: [path], message });
+        }
       }),
   ),
 });

@@ -202,3 +202,22 @@ test("a refused correction is all that stays suggested", async () => {
   // Assert
   expect(onRemaining).toHaveBeenLastCalledWith([{ heard: "Olama", corrected: "Ollama" }]);
 });
+
+test("an unchecked correction too long to add does not stop the others", async () => {
+  // Arrange
+  const sent = serveAdds();
+  const { user, dialog } = await review();
+  const spelling = within(dialog).getAllByRole("textbox", { name: "Spelling" })[1];
+  if (!spelling) throw new Error("No second spelling field");
+  await user.clear(spelling);
+  await user.click(spelling);
+  await user.paste("x".repeat(201));
+
+  // Act
+  await user.click(within(dialog).getByRole("checkbox", { name: "Add correction 2" }));
+  await user.click(addButton(dialog));
+
+  // Assert
+  await screen.findByText("Added 1 term to the glossary.");
+  expect(sent.map(({ term }) => term)).toEqual(["Olama"]);
+});
