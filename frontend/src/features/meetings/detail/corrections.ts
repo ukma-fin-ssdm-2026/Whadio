@@ -1,9 +1,12 @@
 import type { RevisionInput, TranscriptRead } from "@/shared/api/types";
 
 export interface Correction {
+  segmentId: string;
   heard: string;
   corrected: string;
 }
+
+type Replacement = Omit<Correction, "segmentId">;
 
 // A longer replacement reads as a rewritten sentence rather than a misheard term.
 const MAX_WORDS = 3;
@@ -44,11 +47,11 @@ function changedMiddle(before: string[], after: string[]): [string[], string[]] 
   return [before.slice(start, before.length - end), after.slice(start, after.length - end)];
 }
 
-function replacements(beforeText: string, afterText: string): Correction[] {
+function replacements(beforeText: string, afterText: string): Replacement[] {
   const [before, after] = changedMiddle(wordsOf(beforeText), wordsOf(afterText));
   if ((before.length + 1) * (after.length + 1) > MAX_CELLS) return [];
   const common = commonTails(before, after);
-  const found: Correction[] = [];
+  const found: Replacement[] = [];
   let heard: string[] = [];
   let corrected: string[] = [];
   const close = () => {
@@ -85,8 +88,25 @@ export function corrections(base: TranscriptRead, input: RevisionInput): Correct
   for (const { id, text } of input.segments ?? []) {
     for (const pair of replacements(original.get(id) ?? "", text)) {
       const key = pair.heard.toLowerCase();
-      if (!found.has(key)) found.set(key, pair);
+      if (!found.has(key)) found.set(key, { segmentId: id, ...pair });
     }
   }
   return [...found.values()];
+}
+
+// A later correction of a waiting one's result in the same segment fixes that occurrence again,
+// so the two become one correction from the words first heard; elsewhere they stay apart.
+export function mergeCorrections(waiting: Correction[], found: Correction[]): Correction[] {
+  let merged = [...waiting];
+  for (const pair of found) {
+    const earlier = merged.find(
+      ({ segmentId, corrected }) => segmentId === pair.segmentId && corrected === pair.heard,
+    );
+    const next = earlier ? { ...pair, heard: earlier.heard } : pair;
+    merged = merged.filter(
+      (item) => item !== earlier && item.heard.toLowerCase() !== next.heard.toLowerCase(),
+    );
+    if (next.heard !== next.corrected) merged.push(next);
+  }
+  return merged;
 }

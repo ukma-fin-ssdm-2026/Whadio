@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { transcriptRead } from "@/shared/testing/fixtures";
-import { corrections } from "./corrections";
+import { type Correction, corrections, mergeCorrections } from "./corrections";
 
 const segment = (id: string, text: string) => ({
   id,
@@ -29,7 +29,7 @@ test("a replaced word is offered as heard and corrected, without its punctuation
   const found = correct(["one", "We could run the summaries on Ollama, next to Kuber Netis."]);
 
   // Assert
-  expect(found).toEqual([{ heard: "Olama", corrected: "Ollama" }]);
+  expect(found).toEqual([{ segmentId: "one", heard: "Olama", corrected: "Ollama" }]);
 });
 
 test("neighbouring replaced words are offered as one correction", () => {
@@ -37,7 +37,7 @@ test("neighbouring replaced words are offered as one correction", () => {
   const found = correct(["one", "We could run the summaries on Olama, next to Kubernetes."]);
 
   // Assert
-  expect(found).toEqual([{ heard: "Kuber Netis", corrected: "Kubernetes" }]);
+  expect(found).toEqual([{ segmentId: "one", heard: "Kuber Netis", corrected: "Kubernetes" }]);
 });
 
 test("symbols that belong to a corrected term are kept", () => {
@@ -46,8 +46,8 @@ test("symbols that belong to a corrected term are kept", () => {
 
   // Assert
   expect(found).toEqual([
-    { heard: "C plus plus", corrected: "C++" },
-    { heard: "C sharp", corrected: "C#" },
+    { segmentId: "three", heard: "C plus plus", corrected: "C++" },
+    { segmentId: "three", heard: "C sharp", corrected: "C#" },
   ]);
 });
 
@@ -56,7 +56,7 @@ test("a change of case is a correction", () => {
   const found = correct(["two", "Olama runs on the GitHub runner"]);
 
   // Assert
-  expect(found).toEqual([{ heard: "github", corrected: "GitHub" }]);
+  expect(found).toEqual([{ segmentId: "two", heard: "github", corrected: "GitHub" }]);
 });
 
 test.for([
@@ -80,7 +80,7 @@ test("the same correction in two segments is offered once", () => {
   );
 
   // Assert
-  expect(found).toEqual([{ heard: "Olama", corrected: "Ollama" }]);
+  expect(found).toEqual([{ segmentId: "one", heard: "Olama", corrected: "Ollama" }]);
 });
 
 const longSegment = (last: string) => `${"word ".repeat(65_535)}${last}`;
@@ -96,7 +96,7 @@ test("a correction at the end of a very long segment is offered", () => {
   const found = correctOne(longSegment("Olama"), longSegment("Ollama"));
 
   // Assert
-  expect(found).toEqual([{ heard: "Olama", corrected: "Ollama" }]);
+  expect(found).toEqual([{ segmentId: "long", heard: "Olama", corrected: "Ollama" }]);
 });
 
 test("a rewrite of a very long segment is offered nothing", () => {
@@ -105,4 +105,54 @@ test("a rewrite of a very long segment is offered nothing", () => {
 
   // Assert
   expect(found).toEqual([]);
+});
+
+const pair = (segmentId: string, heard: string, corrected: string): Correction => ({
+  segmentId,
+  heard,
+  corrected,
+});
+
+test("a second correction of the same occurrence becomes one from the words first heard", () => {
+  // Act
+  const merged = mergeCorrections(
+    [pair("one", "Olama", "Ollamma")],
+    [pair("one", "Ollamma", "Ollama")],
+  );
+
+  // Assert
+  expect(merged).toEqual([pair("one", "Olama", "Ollama")]);
+});
+
+test("the same words corrected in another segment stay a separate correction", () => {
+  // Act
+  const merged = mergeCorrections(
+    [pair("one", "Olama", "Ollamma")],
+    [pair("two", "Ollamma", "Ollama")],
+  );
+
+  // Assert
+  expect(merged).toEqual([pair("one", "Olama", "Ollamma"), pair("two", "Ollamma", "Ollama")]);
+});
+
+test("correcting an occurrence back to what was heard drops its correction", () => {
+  // Act
+  const merged = mergeCorrections(
+    [pair("one", "Olama", "Ollama")],
+    [pair("one", "Ollama", "Olama")],
+  );
+
+  // Assert
+  expect(merged).toEqual([]);
+});
+
+test("a newer correction of the same heard words replaces the waiting one", () => {
+  // Act
+  const merged = mergeCorrections(
+    [pair("one", "Olama", "Ollama")],
+    [pair("two", "olama", "OLLAMA")],
+  );
+
+  // Assert
+  expect(merged).toEqual([pair("two", "olama", "OLLAMA")]);
 });

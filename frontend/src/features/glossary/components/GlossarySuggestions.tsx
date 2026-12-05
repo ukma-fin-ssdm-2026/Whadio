@@ -32,7 +32,12 @@ export interface SuggestedTerm {
 const suggestionsForm = z.object({
   rows: z.array(
     z
-      .object({ selected: z.boolean(), term: z.string().trim(), preferred_form: z.string().trim() })
+      .object({
+        selected: z.boolean(),
+        term: z.string().trim(),
+        preferred_form: z.string().trim(),
+        source: z.number(),
+      })
       .superRefine(({ selected, term, preferred_form }, context) => {
         if (!selected) return;
         const fields = [
@@ -56,30 +61,32 @@ const refusal = (reason: unknown) =>
       ? reason.message
       : "This term was not added";
 
-interface ReviewProps {
+interface ReviewProps<T extends SuggestedTerm> {
   workspaceId: string;
   meetingId: string;
-  suggestions: SuggestedTerm[];
-  onRemaining: (left: SuggestedTerm[]) => void;
+  suggestions: T[];
+  onRemaining: (left: T[]) => void;
   onClose: () => void;
 }
 
-function ReviewSuggestions({
+function ReviewSuggestions<T extends SuggestedTerm>({
   workspaceId,
   meetingId,
   suggestions,
   onRemaining,
   onClose,
-}: ReviewProps) {
+}: ReviewProps<T>) {
   const notify = useNotify();
   const addTerm = useAddTerm(workspaceId);
+  const [opened] = useState(suggestions);
   const { control, handleSubmit, setError, formState } = useForm({
     resolver: zodResolver(suggestionsForm),
     defaultValues: {
-      rows: suggestions.map(({ heard, corrected }) => ({
+      rows: opened.map(({ heard, corrected }, source) => ({
         selected: true,
         term: heard,
         preferred_form: corrected,
+        source,
       })),
     },
   });
@@ -108,11 +115,15 @@ function ReviewSuggestions({
     });
     const added = picked.length - refused.length;
     if (added > 0) notify(`Added ${countOf(added, "term")} to the glossary.`);
+    const left = refused.flatMap(({ row }) => {
+      const suggestion = opened[row.source];
+      return suggestion ? [{ ...suggestion, heard: row.term, corrected: row.preferred_form }] : [];
+    });
     replace(refused.map(({ row }) => row));
     refused.forEach(({ message }, index) => {
       setError(`rows.${index}.term`, { type: "server", message });
     });
-    onRemaining(refused.map(({ row }) => ({ heard: row.term, corrected: row.preferred_form })));
+    onRemaining(left);
   });
 
   return (
@@ -179,19 +190,19 @@ function ReviewSuggestions({
   );
 }
 
-interface GlossarySuggestionsProps {
+interface GlossarySuggestionsProps<T extends SuggestedTerm> {
   workspaceId: string;
   meetingId: string;
-  suggestions: SuggestedTerm[];
-  onRemaining: (left: SuggestedTerm[]) => void;
+  suggestions: T[];
+  onRemaining: (left: T[]) => void;
 }
 
-export function GlossarySuggestions({
+export function GlossarySuggestions<T extends SuggestedTerm>({
   workspaceId,
   meetingId,
   suggestions,
   onRemaining,
-}: GlossarySuggestionsProps) {
+}: GlossarySuggestionsProps<T>) {
   const [reviewing, setReviewing] = useState(false);
   const count = suggestions.length;
 

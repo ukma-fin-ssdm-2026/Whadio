@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { expect, test, vi } from "vitest";
 import type { Schemas } from "@/shared/api/types";
 import { errorBody, termRead } from "@/shared/testing/fixtures";
 import { renderWithProviders } from "@/shared/testing/render";
 import { http, server } from "@/shared/testing/server";
-import { GlossarySuggestions } from "./GlossarySuggestions";
+import { GlossarySuggestions, type SuggestedTerm } from "./GlossarySuggestions";
 
 const SUGGESTIONS = [
   { heard: "Olama", corrected: "Ollama" },
@@ -220,4 +221,65 @@ test("an unchecked correction too long to add does not stop the others", async (
   // Assert
   await screen.findByText("Added 1 term to the glossary.");
   expect(sent.map(({ term }) => term)).toEqual(["Olama"]);
+});
+
+test("a refused correction stays suggested as edited, with the rest of its suggestion", async () => {
+  // Arrange
+  serveAdds("O lama");
+  const onRemaining = vi.fn();
+  const { user } = renderWithProviders(
+    <GlossarySuggestions
+      workspaceId="workspace"
+      meetingId="meeting"
+      suggestions={[{ segmentId: "one", heard: "Olama", corrected: "Ollama" }]}
+      onRemaining={onRemaining}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Review" }));
+  const dialog = await screen.findByRole("dialog");
+  const term = within(dialog).getByRole("textbox", { name: "Term" });
+
+  // Act
+  await user.clear(term);
+  await user.type(term, "O lama");
+  await user.click(addButton(dialog));
+  await within(dialog).findByText("Already in the glossary");
+
+  // Assert
+  expect(onRemaining).toHaveBeenLastCalledWith([
+    { segmentId: "one", heard: "O lama", corrected: "Ollama" },
+  ]);
+});
+
+function PageWithSuggestions({ onRemaining }: { onRemaining: (left: SuggestedTerm[]) => void }) {
+  const [waiting, setWaiting] = useState(SUGGESTIONS);
+  return (
+    <GlossarySuggestions
+      workspaceId="workspace"
+      meetingId="meeting"
+      suggestions={waiting}
+      onRemaining={(left) => {
+        setWaiting(left);
+        onRemaining(left);
+      }}
+    />
+  );
+}
+
+test("a correction refused twice stays suggested", async () => {
+  // Arrange
+  serveAdds("Kuber Netis");
+  const onRemaining = vi.fn();
+  const { user } = renderWithProviders(<PageWithSuggestions onRemaining={onRemaining} />);
+  await user.click(screen.getByRole("button", { name: "Review" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(addButton(dialog));
+  await within(dialog).findByText("Already in the glossary");
+
+  // Act
+  await user.click(addButton(dialog));
+  await waitFor(() => expect(onRemaining).toHaveBeenCalledTimes(2));
+
+  // Assert
+  expect(onRemaining).toHaveBeenLastCalledWith([{ heard: "Kuber Netis", corrected: "Kubernetes" }]);
 });

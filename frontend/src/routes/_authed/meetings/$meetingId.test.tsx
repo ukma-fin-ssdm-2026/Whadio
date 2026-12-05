@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { App } from "@/app/App";
 import { serveApi } from "@/app/testing";
 import { termRead, transcriptRead } from "@/shared/testing/fixtures";
-import { server } from "@/shared/testing/server";
+import { http as api, server } from "@/shared/testing/server";
 
 const SPOKEN = transcriptRead({
   segments: [
@@ -31,10 +31,22 @@ const currentPath = () => window.location.pathname + window.location.search;
 async function startEditing(path = "/meetings/meeting?tab=transcript") {
   window.history.replaceState(null, "", path);
   serveApi(true);
+  let current = SPOKEN;
   server.use(
-    http.get("/api/v1/meetings/meeting/transcript", () => HttpResponse.json(SPOKEN)),
-    http.post("/api/v1/meetings/meeting/transcript/revisions", () =>
-      HttpResponse.json(SAVED, { status: 201 }),
+    http.get("/api/v1/meetings/meeting/transcript", () => HttpResponse.json(current)),
+    api.post(
+      "/api/v1/meetings/{meeting_id}/transcript/revisions",
+      async ({ request, response }) => {
+        const { segments: changed = [] } = await request.json();
+        current = {
+          ...SAVED,
+          segments: current.segments.map((segment) => ({
+            ...segment,
+            text: changed.find(({ id }) => id === segment.id)?.text ?? segment.text,
+          })),
+        };
+        return response(201).json(current);
+      },
     ),
   );
   render(<App />);
@@ -71,12 +83,14 @@ async function saveReplacement() {
   return user;
 }
 
-async function saveAgain(text: string) {
-  const user = await saveReplacement();
+async function saveTwice(first: string, second: string) {
+  const user = await startEditing();
+  await replaceText(user, first);
   await screen.findByRole("group", { name: "Glossary suggestions" });
   await user.click(await screen.findByRole("button", { name: "Edit transcript" }));
-  await replaceText(user, text);
-  await screen.findByText("Transcript saved. The original stays available.");
+  await replaceText(user, second);
+  await screen.findByText(second);
+  return user;
 }
 
 const glossarySuggestions = () => screen.queryByRole("group", { name: "Glossary suggestions" });
@@ -268,7 +282,7 @@ test("a reviewed replacement is added to the meeting's workspace with the meetin
 
 test("a later save without corrections keeps the waiting suggestions", async () => {
   // Act
-  await saveAgain("We ship what audio on Friday in full");
+  await saveTwice("We ship Whadio on Friday", "We ship Whadio on Friday in full");
 
   // Assert
   await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 1 term."));
@@ -276,16 +290,24 @@ test("a later save without corrections keeps the waiting suggestions", async () 
 
 test("corrections from two saves are suggested together", async () => {
   // Act
-  await saveAgain("We ship what audio on Monday");
+  await saveTwice("We ship Whadio on Friday", "We ship Whadio on Monday");
 
   // Assert
   await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 2 terms."));
 });
 
-test("a newer correction of the same words replaces the waiting one", async () => {
+test("a second correction of the same words is suggested from the words first heard", async () => {
+  // Arrange
+  const user = await saveTwice("We ship Whadoi on Friday", "We ship Whadio on Friday");
+
   // Act
-  await saveAgain("We ship Whadio app on Friday");
+  await user.click(screen.getByRole("button", { name: "Review" }));
 
   // Assert
-  await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 1 term."));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("textbox")
+      .map((field) => field.getAttribute("value")),
+  ).toEqual(["what audio", "Whadio"]);
 });

@@ -4,12 +4,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { sessionQueries } from "@/features/accounts/api/session";
 import { ExportMenu } from "@/features/export/components/ExportMenu";
-import {
-  GlossarySuggestions,
-  type SuggestedTerm,
-} from "@/features/glossary/components/GlossarySuggestions";
+import { GlossarySuggestions } from "@/features/glossary/components/GlossarySuggestions";
 import { folderQueries } from "@/features/meetings/api/folders";
 import { isMeetingGone, meetingQueries } from "@/features/meetings/api/meetings";
+import { type Correction, mergeCorrections } from "@/features/meetings/detail/corrections";
 import { GeneratedNamePrompt } from "@/features/meetings/detail/GeneratedNamePrompt";
 import { MeetingActions } from "@/features/meetings/detail/MeetingActions";
 import { MeetingDetail } from "@/features/meetings/detail/MeetingDetail";
@@ -63,15 +61,9 @@ export function MeetingPage({
   }, [accessOpen, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   const [transcriptQuery, setTranscriptQuery] = useState("");
-  const [corrected, setCorrected] = useState<SuggestedTerm[]>([]);
-  // Suggestions wait until reviewed or dismissed; a newer correction of a word replaces the older.
-  const addCorrected = (found: SuggestedTerm[]) =>
-    setCorrected((waiting) => [
-      ...waiting.filter(({ heard }) =>
-        found.every((item) => item.heard.toLowerCase() !== heard.toLowerCase()),
-      ),
-      ...found,
-    ]);
+  const [corrected, setCorrected] = useState<Correction[]>([]);
+  const addCorrected = (found: Correction[]) =>
+    setCorrected((waiting) => mergeCorrections(waiting, found));
   const link = `${meetingId}/${revisionId}`;
   const [shownLink, setShownLink] = useState(link);
   if (link !== shownLink) {
