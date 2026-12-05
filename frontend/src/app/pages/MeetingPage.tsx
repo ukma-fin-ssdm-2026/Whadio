@@ -64,6 +64,14 @@ export function MeetingPage({
 
   const [transcriptQuery, setTranscriptQuery] = useState("");
   const [corrected, setCorrected] = useState<SuggestedTerm[]>([]);
+  // Suggestions wait until reviewed or dismissed; a newer correction of a word replaces the older.
+  const addCorrected = (found: SuggestedTerm[]) =>
+    setCorrected((waiting) => [
+      ...waiting.filter(({ heard }) =>
+        found.every((item) => item.heard.toLowerCase() !== heard.toLowerCase()),
+      ),
+      ...found,
+    ]);
   const link = `${meetingId}/${revisionId}`;
   const [shownLink, setShownLink] = useState(link);
   if (link !== shownLink) {
@@ -128,7 +136,7 @@ export function MeetingPage({
               <GeneratedNamePrompt key={meeting.id} meeting={meeting} />
             )
           }
-          onTranscriptCorrected={setCorrected}
+          onTranscriptCorrected={addCorrected}
           glossaryPrompt={
             corrected.length > 0 && (
               <GlossarySuggestions

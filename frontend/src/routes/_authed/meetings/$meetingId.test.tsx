@@ -56,15 +56,27 @@ async function saveCorrection(path?: string) {
   return user;
 }
 
-async function saveReplacement() {
-  const user = await startEditing();
+async function replaceText(user: UserEvent, text: string) {
   await user.click(screen.getByRole("button", { name: /^Edit text at 00:00/ }));
   const field = screen.getByLabelText("Text at 00:00");
   await user.clear(field);
-  await user.type(field, "We ship Whadio on Friday");
+  await user.type(field, text);
   await user.tab();
   await user.click(screen.getByRole("button", { name: "Save" }));
+}
+
+async function saveReplacement() {
+  const user = await startEditing();
+  await replaceText(user, "We ship Whadio on Friday");
   return user;
+}
+
+async function saveAgain(text: string) {
+  const user = await saveReplacement();
+  await screen.findByRole("group", { name: "Glossary suggestions" });
+  await user.click(await screen.findByRole("button", { name: "Edit transcript" }));
+  await replaceText(user, text);
+  await screen.findByText("Transcript saved. The original stays available.");
 }
 
 const glossarySuggestions = () => screen.queryByRole("group", { name: "Glossary suggestions" });
@@ -252,4 +264,28 @@ test("a reviewed replacement is added to the meeting's workspace with the meetin
       },
     },
   ]);
+});
+
+test("a later save without corrections keeps the waiting suggestions", async () => {
+  // Act
+  await saveAgain("We ship what audio on Friday in full");
+
+  // Assert
+  await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 1 term."));
+});
+
+test("corrections from two saves are suggested together", async () => {
+  // Act
+  await saveAgain("We ship what audio on Monday");
+
+  // Assert
+  await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 2 terms."));
+});
+
+test("a newer correction of the same words replaces the waiting one", async () => {
+  // Act
+  await saveAgain("We ship Whadio app on Friday");
+
+  // Assert
+  await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 1 term."));
 });
