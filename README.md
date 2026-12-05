@@ -110,9 +110,15 @@ browser then resolves the same storage host used to sign links for the Compose A
 
 ### Try Whadio
 
-There is no public evaluation instance yet. To try the current product locally, follow the setup
-above. The [midterm demo video](Labs/midterm-presentation.txt) shows the product run locally; the
-per-lab walkthroughs are linked in the [labs index](#labs-index).
+The public instance runs at <https://app.whadio.com>, in `invite-only` mode: an account needs an
+invitation or a registration link from the operator. Unlike the built-in default, this instance
+writes notes with Claude, so it sends transcripts, with their context meetings, to Anthropic
+(FR-022). [Public instance on Google Cloud](docs/operations/public-instance.md) describes how it
+runs.
+
+To try the current product locally instead, follow the setup above. The
+[midterm demo video](Labs/midterm-presentation.txt) shows the product run locally; the per-lab
+walkthroughs are linked in the [labs index](#labs-index).
 
 ### Running the API
 
