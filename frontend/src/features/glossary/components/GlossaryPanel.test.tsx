@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import type { Schemas } from "@/shared/api/types";
@@ -234,7 +234,7 @@ test("a term already in the glossary is refused on its field", async () => {
   expect(await screen.findByText("This term is already in the glossary")).toBeInTheDocument();
 });
 
-test("editing a term spelled as it is heard keeps the two matched", async () => {
+test("renaming a term spelled as it is heard sends its new spelling too", async () => {
   // Arrange
   const sent = serveGlossary();
 
@@ -246,12 +246,12 @@ test("editing a term spelled as it is heard keeps the two matched", async () => 
   expect(sent).toEqual([
     {
       term: "others",
-      changes: { term: "Whadio app", preferred_form: "Whadio app", description: "" },
+      changes: { term: "Whadio app", preferred_form: "Whadio app" },
     },
   ]);
 });
 
-test("editing a term keeps a spelling that differs from it", async () => {
+test("an edit sends only the fields it changed", async () => {
   // Arrange
   const sent = serveGlossary();
 
@@ -260,12 +260,19 @@ test("editing a term keeps a spelling that differs from it", async () => {
 
   // Assert
   await screen.findByText("Term updated.");
-  expect(sent).toEqual([
-    {
-      term: "own",
-      changes: { term: "Olama", preferred_form: "Ollama", description: "LLM runtime" },
-    },
-  ]);
+  expect(sent).toEqual([{ term: "own", changes: { description: "LLM runtime" } }]);
+});
+
+test("an edit that changes nothing sends no request", async () => {
+  // Arrange
+  const sent = serveGlossary();
+
+  // Act
+  await editTerm("Ollama", {});
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+  // Assert
+  expect(sent).toEqual([]);
 });
 
 test("a term from the second page can be removed once confirmed", async () => {
