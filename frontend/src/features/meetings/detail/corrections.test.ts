@@ -82,3 +82,27 @@ test("the same correction in two segments is offered once", () => {
   // Assert
   expect(found).toEqual([{ heard: "Olama", corrected: "Ollama" }]);
 });
+
+const longSegment = (last: string) => `${"word ".repeat(65_535)}${last}`;
+
+const correctOne = (before: string, after: string) =>
+  corrections(transcriptRead({ segments: [segment("long", before)] }), {
+    base_revision_id: "revision",
+    segments: [{ id: "long", text: after }],
+  });
+
+test("a correction at the end of a very long segment is offered", () => {
+  // Act
+  const found = correctOne(longSegment("Olama"), longSegment("Ollama"));
+
+  // Assert
+  expect(found).toEqual([{ heard: "Olama", corrected: "Ollama" }]);
+});
+
+test("a rewrite of a very long segment is offered nothing", () => {
+  // Act
+  const found = correctOne(longSegment("Olama"), "other ".repeat(65_536));
+
+  // Assert
+  expect(found).toEqual([]);
+});

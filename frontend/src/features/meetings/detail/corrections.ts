@@ -7,6 +7,8 @@ export interface Correction {
 
 // A longer replacement reads as a rewritten sentence rather than a misheard term.
 const MAX_WORDS = 3;
+// The comparison table holds a number per pair of words; a larger change is not worth suggesting.
+const MAX_CELLS = 250_000;
 
 // Sentence punctuation only: symbols such as `+` and `#` belong to terms like C++ and C#.
 const OPENING = /^[("'«“‘[{¿¡]+/u;
@@ -28,9 +30,23 @@ function commonTails(before: string[], after: string[]) {
   return at;
 }
 
+function changedMiddle(before: string[], after: string[]): [string[], string[]] {
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start++;
+  let end = 0;
+  while (
+    end < before.length - start &&
+    end < after.length - start &&
+    before[before.length - 1 - end] === after[after.length - 1 - end]
+  ) {
+    end++;
+  }
+  return [before.slice(start, before.length - end), after.slice(start, after.length - end)];
+}
+
 function replacements(beforeText: string, afterText: string): Correction[] {
-  const before = wordsOf(beforeText);
-  const after = wordsOf(afterText);
+  const [before, after] = changedMiddle(wordsOf(beforeText), wordsOf(afterText));
+  if ((before.length + 1) * (after.length + 1) > MAX_CELLS) return [];
   const common = commonTails(before, after);
   const found: Correction[] = [];
   let heard: string[] = [];

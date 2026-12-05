@@ -287,9 +287,9 @@ export function TranscriptEditor({
     edit.mutate(input, {
       onSuccess: () => {
         notify("Transcript saved. The original stays available.");
-        onCorrected?.(corrections(base, input));
         onClose();
         onShowCurrent();
+        onCorrected?.(corrections(base, input));
       },
       onError: (error) => {
         if (error.code !== "STALE_REVISION") {
