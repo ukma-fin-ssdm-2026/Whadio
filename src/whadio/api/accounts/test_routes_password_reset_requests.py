@@ -152,12 +152,12 @@ def test_known_unknown_and_recently_queued_addresses_get_the_same_response(
 @pytest.mark.slow
 @pytest.mark.parametrize("fail_on_exit", [False, True], ids=["reserve", "transaction-exit"])
 def test_reset_request_failure_preserves_the_link_and_fixed_response(
-    async_database: AsyncDatabase, caplog: pytest.LogCaptureFixture, *, fail_on_exit: bool
+    async_database: AsyncDatabase, *, fail_on_exit: bool
 ) -> None:
     # Arrange
     mail = ResetMailQueue() if fail_on_exit else FailingResetMailQueue()
 
-    async def scenario(session: AsyncSession) -> tuple[bool, ...]:
+    async def scenario(session: AsyncSession) -> tuple[list[tuple[int, bytes, str]], str, str, int]:
         user = await AsyncDatabase.add_account(session, "OriginalPassword1")
         user_id, email = user.user_id, user.email
         previous = await password_reset_service(session).issue(email, datetime.now(UTC))
@@ -167,22 +167,42 @@ def test_reset_request_failure_preserves_the_link_and_fixed_response(
             known = await client.post(RESET_PATH, json={"email": email})
             unknown = await client.post(RESET_PATH, json={"email": f"{uuid4()}@example.com"})
         pending = await session.get_one(PasswordReset, previous.reset_id, populate_existing=True)
-        (attempted_mail,) = mail.messages
-        logs = [
-            record.getMessage()
-            for record in caplog.records
-            if record.name == "whadio.api.composition"
-        ]
         return (
-            public_response(known) == public_response(unknown) == ACCEPTED_RESPONSE,
-            pending.token_hash == previous_hash,
-            await mail_reservation_count(session, user_id) == 0,
-            logs == ["Could not queue a password reset email"],
-            email not in caplog.text and str(attempted_mail.reset_id) not in caplog.text,
+            [public_response(known), public_response(unknown)],
+            pending.token_hash,
+            previous_hash,
+            await mail_reservation_count(session, user_id),
         )
 
     # Assert
-    assert async_database.run(scenario) == (True, True, True, True, True)
+    responses, current_hash, previous_hash, reservations = async_database.run(scenario)
+    assert (responses, current_hash, reservations) == ([ACCEPTED_RESPONSE] * 2, previous_hash, 0)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("fail_on_exit", [False, True], ids=["reserve", "transaction-exit"])
+def test_failed_reset_request_logs_no_address_or_reset_id(
+    async_database: AsyncDatabase, caplog: pytest.LogCaptureFixture, *, fail_on_exit: bool
+) -> None:
+    # Arrange
+    mail = ResetMailQueue() if fail_on_exit else FailingResetMailQueue()
+
+    async def scenario(session: AsyncSession) -> None:
+        user = await AsyncDatabase.add_account(session, "OriginalPassword1")
+        async with client_with_reset_mail(session, mail, fail_on_exit=fail_on_exit) as client:
+            # Act
+            await client.post(RESET_PATH, json={"email": user.email})
+
+    async_database.run(scenario)
+    (attempted,) = mail.messages
+    logs = [
+        record.getMessage() for record in caplog.records if record.name == "whadio.api.composition"
+    ]
+    private = {"email": attempted.email, "reset_id": str(attempted.reset_id)}
+    leaked_fields = [name for name, value in private.items() if value in caplog.text]
+
+    # Assert
+    assert (logs, leaked_fields) == (["Could not queue a password reset email"], [])
 
 
 @pytest.mark.slow
