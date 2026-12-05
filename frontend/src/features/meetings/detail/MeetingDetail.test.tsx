@@ -226,6 +226,45 @@ test("a processed meeting loads its notes", async () => {
   expect(await screen.findByText("Saved notes")).toBeInTheDocument();
 });
 
+test("notes show linked context chips and mark deleted meetings", async () => {
+  // Arrange
+  serveContent([
+    noteRead({
+      context_meetings: [
+        { meeting_id: "context-one", name: "Planning" },
+        { meeting_id: "context-two", name: "Research" },
+        { meeting_id: null, name: "Removed meeting" },
+      ],
+    }),
+  ]);
+
+  // Act
+  renderDetail();
+
+  // Assert
+  expect(await screen.findByRole("link", { name: "Planning" })).toHaveAttribute(
+    "href",
+    "/meetings/context-one",
+  );
+  expect(screen.getByRole("link", { name: "Research" })).toHaveAttribute(
+    "href",
+    "/meetings/context-two",
+  );
+  expect(screen.getByText("Removed meeting · deleted").closest("a")).toBeNull();
+  expect(screen.getByText("Also based on 3 other meetings")).toBeInTheDocument();
+});
+
+test("notes explain when no context meetings were used", async () => {
+  // Arrange
+  serveContent([noteRead({ context_meetings: [] })]);
+
+  // Act
+  renderDetail();
+
+  // Assert
+  expect(await screen.findByText("Based on this meeting only.")).toBeInTheDocument();
+});
+
 test("notes render as Markdown, without their markup characters", async () => {
   // Arrange
   serveContent();
@@ -501,12 +540,18 @@ test("a refusal as already running stays on screen once the meeting shows its ru
   expect(screen.getByRole("alert")).toHaveTextContent("Notes are already being written");
 });
 
-const CURRENT_NOTES = noteRead();
+const CURRENT_NOTES = noteRead({
+  context_meetings: [
+    { meeting_id: null, name: "Weekly sync" },
+    { meeting_id: null, name: "Weekly sync" },
+  ],
+});
 const EARLIER_NOTES = noteRead({
   id: "earlier",
   preset: "detailed",
   content: "Notes of the first run",
   is_current: false,
+  context_meetings: [{ meeting_id: "earlier-context", name: "Earlier context" }],
 });
 const OLDEST_NOTES = noteRead({ id: "oldest", preset: "interview", is_current: false });
 
@@ -633,12 +678,17 @@ test("a failed version list shows the server's message", async () => {
   );
 });
 
-test("choosing an earlier version shows its notes", async () => {
+test("choosing an earlier version shows only that version's context", async () => {
   // Act
   await showEarlierNotes();
 
   // Assert
   expect(await screen.findByText("Notes of the first run")).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Earlier context" })).toHaveAttribute(
+    "href",
+    "/meetings/earlier-context",
+  );
+  expect(screen.queryByRole("link", { name: "Weekly sync · deleted" })).not.toBeInTheDocument();
 });
 
 test("an earlier version is one action away from the current notes", async () => {
