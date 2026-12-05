@@ -22,7 +22,7 @@ empty Google Cloud account, and how it is operated.
 | Domain and DNS | `whadio.com`, registered with Cloud Domains with automatic renewal; Cloud DNS zone `whadio-com` with an `A` record for `app.whadio.com` |
 | Backups | Snapshot schedule `whadio-daily`: the VM's disk at 03:00 UTC, kept for 7 days |
 | TLS | Let's Encrypt certificate for `app.whadio.com` from `certbot` on the VM |
-| Stack | The repository at `~/Whadio` on the VM, `COMPOSE_PROFILES=core,gpu,storage`, started with `sudo docker compose` |
+| Stack | `/opt/whadio`, a checkout of the deployed commit owned by the `deploy` user, with `COMPOSE_PROFILES=core,gpu,storage` and that commit's images from GHCR; [automatic deploys](automatic-deploys.md) keep it on `main` |
 
 ## Building it from scratch
 
@@ -196,8 +196,8 @@ sudo install -m 600 -o 101 -g 101 /etc/letsencrypt/live/app.whadio.com/privkey.p
 
 The nginx image runs as uid 101, which must own the private key.
 
-Install the renewal hooks now; [Renewing the certificate](#renewing-the-certificate) explains
-them.
+Install the renewal hooks once the stack runs from `/opt/whadio` (step 9);
+[Renewing the certificate](#renewing-the-certificate) explains them.
 
 ### 8. Start the stack and create the first administrator
 
@@ -223,33 +223,33 @@ sudo docker compose exec web whadio admin grant --email ADDRESS
 Hand the registration link to its owner privately, and run the second command after they complete
 it.
 
+### 9. Automatic deploys
+
+Set up [automatic deploys](automatic-deploys.md). Their first deploy moves the stack to
+`/opt/whadio`, where the rest of this guide runs it, and their last step removes `~/Whadio`.
+
 ## Operating the instance
 
 ### Updating to the latest `main`
 
-```bash
-cd ~/Whadio
-git pull
-sudo docker compose up --detach --build --wait
-```
-
-The one-shot `migrate` service applies new migrations before `web` and `scheduler` start. A new
-required variable makes `docker compose config` fail with its name: add it to the configuration
-first.
+Every push to `main` that changes code and passes CI deploys itself, as
+[Automatic deploys of the public instance](automatic-deploys.md) describes. To deploy or roll back
+a commit by hand, run `infra/deploy/deploy.sh SHA` in `/opt/whadio` as the `deploy` user. A new
+required variable stops the deploy at `docker compose config`, which names it: add it to the
+configuration first.
 
 ### Changing the configuration
 
-Add a new version of the secret from your computer, then fetch it on the VM and restart the
-stack. The VM writes the new version to a private temporary file and replaces `.env` only after
-Compose accepts it, so a failed fetch leaves the running configuration in place. The subshell
-removes the temporary file on every exit, so no copy of the credentials stays behind:
+Add a new version of the secret from your computer, then deploy the running commit again on the
+VM. The script writes the new version to `.env` and returns to the running configuration if the
+stack does not accept it:
 
 ```bash
 gcloud secrets versions add whadio-env --data-file=PATH_TO_YOUR_COPY
 ```
 
 ```bash
-cd ~/Whadio && (next=$(mktemp) && trap 'rm -f "$next"' EXIT && gcloud secrets versions access latest --secret=whadio-env > "$next" && sudo docker compose --env-file "$next" config --quiet && mv "$next" .env) && sudo docker compose up --detach --wait
+sudo -iu deploy sh -c 'cd /opt/whadio && infra/deploy/deploy.sh "$(git rev-parse HEAD)"'
 ```
 
 Secret Manager bills active versions beyond six, so disable old versions
@@ -264,26 +264,25 @@ copy the renewed files and start nginx again, about 10 seconds without the site:
 ```bash
 sudo tee /etc/letsencrypt/renewal-hooks/pre/whadio-stop-nginx.sh > /dev/null <<'EOF'
 #!/bin/sh
-cd /home/hukyl/Whadio && docker compose stop nginx
+cd /opt/whadio && docker compose stop nginx
 EOF
 sudo tee /etc/letsencrypt/renewal-hooks/deploy/whadio-copy-certificate.sh > /dev/null <<'EOF'
 #!/bin/sh
 set -eu
 case "$RENEWED_LINEAGE" in */app.whadio.com) ;; *) exit 0 ;; esac
-cd /home/hukyl/Whadio
+cd /opt/whadio
 install -m 644 "$RENEWED_LINEAGE/fullchain.pem" certs/fullchain.pem
 install -m 600 -o 101 -g 101 "$RENEWED_LINEAGE/privkey.pem" certs/privkey.pem
 EOF
 sudo tee /etc/letsencrypt/renewal-hooks/post/whadio-start-nginx.sh > /dev/null <<'EOF'
 #!/bin/sh
-cd /home/hukyl/Whadio && docker compose start nginx
+cd /opt/whadio && docker compose start nginx
 EOF
 sudo chmod 755 /etc/letsencrypt/renewal-hooks/*/whadio-*.sh
 ```
 
-The hooks run as root, so they name the checkout by its full path; change `/home/hukyl` if another
-user cloned it. The deploy hook copies only the `app.whadio.com` certificate, because the hooks
-run for every certificate on the VM. A dry run checks the stop and start hooks, which stops and
+The hooks run as root, so they name the checkout by its full path. The deploy hook copies only the
+`app.whadio.com` certificate, because the hooks run for every certificate on the VM. A dry run checks the stop and start hooks, which stops and
 starts nginx once; it does not run the deploy hook:
 
 ```bash
@@ -306,8 +305,11 @@ gcloud compute instances set-machine-type whadio-1 --machine-type=e2-standard-4
 gcloud compute instances start whadio-1
 ```
 
-The static IP stays attached. After the start, run `sudo docker compose up --detach --wait` in
-`~/Whadio` so that every service runs again.
+The static IP stays attached. After the start, start every service again:
+
+```bash
+sudo -iu deploy sh -c 'cd /opt/whadio && docker compose up --detach --wait'
+```
 
 ### Restoring from a snapshot
 
@@ -345,12 +347,19 @@ gcloud compute instances create whadio-2 \
 gcloud compute disks add-resource-policies whadio-restored --resource-policies=whadio-daily
 ```
 
-On the new VM, run `sudo docker compose up --detach --wait` in `~/Whadio`. Then check the site
-through its public name:
+On the new VM, start the stack and check the site through its public name:
+
+```bash
+sudo -iu deploy sh -c 'cd /opt/whadio && docker compose up --detach --wait'
+```
 
 ```bash
 curl -fsS https://app.whadio.com/health
 ```
+
+Google's guest agent gives a new VM new SSH host keys, so the deploy job no longer recognises the
+host. Record the new key in `DEPLOY_KNOWN_HOSTS`, as steps 6 and 7 of
+[automatic deploys](automatic-deploys.md) describe.
 
 ### Costs
 

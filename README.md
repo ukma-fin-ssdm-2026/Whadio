@@ -390,6 +390,8 @@ Validation evidence is maintained in [`/docs/validation/`](docs/validation/).
 
 - [Public instance on Google Cloud](docs/operations/public-instance.md) — how the instance at
   app.whadio.com is built from scratch, updated, backed up and renewed
+- [Automatic deploys of the public instance](docs/operations/automatic-deploys.md) — how each
+  commit of `main` reaches the instance, how it rolls back, and how the deploys are set up
 
 ### Labs Index
 

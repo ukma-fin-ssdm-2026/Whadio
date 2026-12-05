@@ -80,12 +80,7 @@ sudo cp -a ~/Whadio/certs /opt/whadio/
 sudo install -m 600 -o deploy -g deploy ~/Whadio/.env /opt/whadio/.env
 ```
 
-`cp -a` keeps uid 101 as the owner of the private key, which nginx needs. If you installed the
-certificate renewal hooks, point them at the new checkout:
-
-```bash
-sudo sed -i 's|/home/hukyl/Whadio|/opt/whadio|' /etc/letsencrypt/renewal-hooks/*/whadio-*.sh
-```
+`cp -a` keeps uid 101 as the owner of the private key, which nginx needs.
 
 ### 4. Check that the deploy user reads the secret
 
@@ -195,7 +190,9 @@ gh variable set DEPLOY_HOST --repo ukma-fin-ssdm-2026/Whadio --body app.whadio.c
 ```
 
 The next push to `main` that changes code is deployed. Its run's "Deploy the public instance" job
-must succeed. Deleting the variable turns automatic deploys off again.
+must succeed. Deleting the variable turns automatic deploys off again. GitHub reads the variable
+when a run starts, so either change applies only to runs that start after it: a run already in
+progress keeps the value it started with.
 
 ### 11. Clean up
 
@@ -205,6 +202,9 @@ of the configuration:
 ```bash
 rm -rf ~/Whadio
 ```
+
+Then install the certificate renewal hooks, which act on `/opt/whadio`, as
+[Renewing the certificate](public-instance.md#renewing-the-certificate) describes.
 
 ## Operating the deploys
 
