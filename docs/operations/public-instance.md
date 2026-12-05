@@ -113,20 +113,33 @@ gcloud compute disks add-resource-policies whadio-1 --resource-policies=whadio-d
 
 1. In the console, open **Network services → Cloud Domains**, register `whadio.com` and choose
    Cloud DNS for it. The registration creates the zone `whadio-com`, but no address record.
-   `whadio.com` and its zone already exist in the project `whadio`: to rebuild in another
-   project, add `--project=whadio` to the record command below, or register a domain you control
-   and use its name instead of `app.whadio.com` throughout this guide.
-2. Point `app.whadio.com` at the static IP:
+   `whadio.com`, its zone and the record for `app.whadio.com` already exist in the project
+   `whadio`. To keep that name when you rebuild, skip the registration and use the second command
+   of the next step. To use a domain you control instead, use its name in place of
+   `app.whadio.com` throughout this guide.
+2. Point `app.whadio.com` at the static IP. In a new zone, create the record:
 
    ```bash
    gcloud dns record-sets create app.whadio.com. --zone=whadio-com --type=A --ttl=300 --rrdatas="$(gcloud compute addresses describe whadio-ip --region=europe-north1 --format='value(address)')"
    ```
 
-3. Wait until a public resolver returns the address. Let's Encrypt refuses the certificate
-   ("no valid A records") until it does.
+   If the record already exists, point it at the new address instead. `--project=whadio` names
+   the zone's project; the address comes from the project you build in:
+
+   ```bash
+   gcloud dns record-sets update app.whadio.com. --zone=whadio-com --project=whadio --type=A --ttl=300 --rrdatas="$(gcloud compute addresses describe whadio-ip --region=europe-north1 --format='value(address)')"
+   ```
+
+3. Wait until a public resolver returns the static IP's address, the one the second command
+   below prints. Let's Encrypt refuses the certificate ("no valid A records") until it does, and
+   a certificate run against the old address fails.
 
    ```bash
    dig +short app.whadio.com A @8.8.8.8
+   ```
+
+   ```bash
+   gcloud compute addresses describe whadio-ip --region=europe-north1 --format='value(address)'
    ```
 
 ### 5. Configuration secret
@@ -227,15 +240,16 @@ first.
 ### Changing the configuration
 
 Add a new version of the secret from your computer, then fetch it on the VM and restart the
-stack. The VM writes the new version to `.env.next` first and replaces `.env` only after Compose
-accepts it, so a failed fetch leaves the running configuration in place:
+stack. The VM writes the new version to a private temporary file and replaces `.env` only after
+Compose accepts it, so a failed fetch leaves the running configuration in place. The subshell
+removes the temporary file on every exit, so no copy of the credentials stays behind:
 
 ```bash
 gcloud secrets versions add whadio-env --data-file=PATH_TO_YOUR_COPY
 ```
 
 ```bash
-cd ~/Whadio && (umask 077 && gcloud secrets versions access latest --secret=whadio-env > .env.next) && sudo docker compose --env-file .env.next config --quiet && mv .env.next .env && sudo docker compose up --detach --wait
+cd ~/Whadio && (next=$(mktemp) && trap 'rm -f "$next"' EXIT && gcloud secrets versions access latest --secret=whadio-env > "$next" && sudo docker compose --env-file "$next" config --quiet && mv "$next" .env) && sudo docker compose up --detach --wait
 ```
 
 Secret Manager bills active versions beyond six, so disable old versions
