@@ -80,12 +80,7 @@ sudo cp -a ~/Whadio/certs /opt/whadio/
 sudo install -m 600 -o deploy -g deploy ~/Whadio/.env /opt/whadio/.env
 ```
 
-`cp -a` keeps uid 101 as the owner of the private key, which nginx needs. If you installed the
-certificate renewal hooks, point them at the new checkout:
-
-```bash
-sudo sed -i 's|/home/hukyl/Whadio|/opt/whadio|' /etc/letsencrypt/renewal-hooks/*/whadio-*.sh
-```
+`cp -a` keeps uid 101 as the owner of the private key, which nginx needs.
 
 ### 4. Check that the deploy user reads the secret
 
@@ -205,6 +200,9 @@ of the configuration:
 ```bash
 rm -rf ~/Whadio
 ```
+
+Then install the certificate renewal hooks, which act on `/opt/whadio`, as
+[Renewing the certificate](public-instance.md#renewing-the-certificate) describes.
 
 ## Operating the deploys
 
