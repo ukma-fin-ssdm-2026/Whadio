@@ -130,6 +130,18 @@ export function transcriptRead(
   };
 }
 
+export function termRead(changes: Partial<Schemas["TermRead"]> = {}): Schemas["TermRead"] {
+  return {
+    id: "term",
+    term: "Olama",
+    preferred_form: "Ollama",
+    description: "",
+    source_meeting_id: null,
+    created_by_user_id: "member",
+    ...changes,
+  };
+}
+
 export function page<T>(items: T[], nextCursor: string | null = null) {
   return {
     items,
