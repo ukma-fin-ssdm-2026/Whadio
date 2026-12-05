@@ -1,0 +1,72 @@
+import type { RevisionInput, TranscriptRead } from "@/shared/api/types";
+
+export interface Correction {
+  heard: string;
+  corrected: string;
+}
+
+// A longer replacement reads as a rewritten sentence rather than a misheard term.
+const MAX_WORDS = 3;
+
+const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
+const bare = (words: string[]) => words.join(" ").replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, "");
+
+function commonTails(before: string[], after: string[]) {
+  const width = after.length + 1;
+  const table = new Array<number>((before.length + 1) * width).fill(0);
+  const at = (i: number, j: number) => table[i * width + j] ?? 0;
+  for (let i = before.length - 1; i >= 0; i--) {
+    for (let j = after.length - 1; j >= 0; j--) {
+      table[i * width + j] =
+        before[i] === after[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  return at;
+}
+
+function replacements(beforeText: string, afterText: string): Correction[] {
+  const before = wordsOf(beforeText);
+  const after = wordsOf(afterText);
+  const common = commonTails(before, after);
+  const found: Correction[] = [];
+  let heard: string[] = [];
+  let corrected: string[] = [];
+  const close = () => {
+    const pair = { heard: bare(heard), corrected: bare(corrected) };
+    const replaced = heard.length > 0 && corrected.length > 0;
+    const short = heard.length <= MAX_WORDS && corrected.length <= MAX_WORDS;
+    if (replaced && short && pair.heard && pair.corrected && pair.heard !== pair.corrected) {
+      found.push(pair);
+    }
+    heard = [];
+    corrected = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < before.length || j < after.length) {
+    const word = before[i];
+    if (word !== undefined && word === after[j]) {
+      close();
+      i++;
+      j++;
+    } else if (j < after.length && (i === before.length || common(i, j + 1) >= common(i + 1, j))) {
+      corrected.push(after[j++] ?? "");
+    } else {
+      heard.push(before[i++] ?? "");
+    }
+  }
+  close();
+  return found;
+}
+
+export function corrections(base: TranscriptRead, input: RevisionInput): Correction[] {
+  const original = new Map(base.segments.map(({ id, text }) => [id, text]));
+  const found = new Map<string, Correction>();
+  for (const { id, text } of input.segments ?? []) {
+    for (const pair of replacements(original.get(id) ?? "", text)) {
+      const key = pair.heard.toLowerCase();
+      if (!found.has(key)) found.set(key, pair);
+    }
+  }
+  return [...found.values()];
+}

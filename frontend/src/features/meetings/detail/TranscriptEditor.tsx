@@ -18,6 +18,7 @@ import { FormTextField } from "@/shared/ui/FormTextField";
 import { useNotify } from "@/shared/ui/NotifyProvider";
 import { useEditTranscript } from "../api/meetings";
 import type { Meeting } from "../model";
+import { type Correction, corrections } from "./corrections";
 import { SegmentRow } from "./SegmentRow";
 import { type LabelledSegment, NO_MATCH } from "./segments";
 import {
@@ -254,6 +255,7 @@ interface TranscriptEditorProps {
   onClose: () => void;
   onShowCurrent: () => void;
   onUnsavedChange: (unsaved: boolean) => void;
+  onCorrected?: (found: Correction[]) => void;
 }
 
 export function TranscriptEditor({
@@ -263,6 +265,7 @@ export function TranscriptEditor({
   onClose,
   onShowCurrent,
   onUnsavedChange,
+  onCorrected,
 }: TranscriptEditorProps) {
   const notify = useNotify();
   const edit = useEditTranscript(meeting);
@@ -284,6 +287,7 @@ export function TranscriptEditor({
     edit.mutate(input, {
       onSuccess: () => {
         notify("Transcript saved. The original stays available.");
+        onCorrected?.(corrections(base, input));
         onClose();
         onShowCurrent();
       },

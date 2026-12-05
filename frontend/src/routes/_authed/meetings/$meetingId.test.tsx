@@ -4,7 +4,7 @@ import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { App } from "@/app/App";
 import { serveApi } from "@/app/testing";
-import { transcriptRead } from "@/shared/testing/fixtures";
+import { termRead, transcriptRead } from "@/shared/testing/fixtures";
 import { server } from "@/shared/testing/server";
 
 const SPOKEN = transcriptRead({
@@ -55,6 +55,19 @@ async function saveCorrection(path?: string) {
   await user.click(screen.getByRole("button", { name: "Save" }));
   return user;
 }
+
+async function saveReplacement() {
+  const user = await startEditing();
+  await user.click(screen.getByRole("button", { name: /^Edit text at 00:00/ }));
+  const field = screen.getByLabelText("Text at 00:00");
+  await user.clear(field);
+  await user.type(field, "We ship Whadio on Friday");
+  await user.tab();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  return user;
+}
+
+const glossarySuggestions = () => screen.queryByRole("group", { name: "Glossary suggestions" });
 
 test("the notes tab asks before unsaved changes are lost", async () => {
   // Arrange
@@ -179,4 +192,64 @@ test("closing the page without changes asks nothing", async () => {
 
   // Assert
   expect(closing.defaultPrevented).toBe(false);
+});
+
+test("a saved replacement is offered for the glossary", async () => {
+  // Act
+  await saveReplacement();
+
+  // Assert
+  expect(await screen.findByRole("group", { name: "Glossary suggestions" })).toHaveTextContent(
+    "You corrected 1 term.",
+  );
+});
+
+test("a saved correction that only adds words offers nothing for the glossary", async () => {
+  // Act
+  await saveCorrection();
+  await screen.findByRole("button", { name: "View original transcript" });
+
+  // Assert
+  expect(glossarySuggestions()).not.toBeInTheDocument();
+});
+
+test("Not now dismisses the glossary suggestions", async () => {
+  // Arrange
+  const user = await saveReplacement();
+
+  // Act
+  await user.click(await screen.findByRole("button", { name: "Not now" }));
+
+  // Assert
+  expect(glossarySuggestions()).not.toBeInTheDocument();
+});
+
+test("a reviewed replacement is added to the meeting's workspace with the meeting as its source", async () => {
+  // Arrange
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/workspaces/:workspaceId/glossary-terms", async ({ params, request }) => {
+      sent.push({ workspace: params.workspaceId, body: await request.json() });
+      return HttpResponse.json(termRead(), { status: 201 });
+    }),
+  );
+  const user = await saveReplacement();
+
+  // Act
+  await user.click(await screen.findByRole("button", { name: "Review" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add 1 term" }));
+
+  // Assert
+  await screen.findByText("Added 1 term to the glossary.");
+  expect(sent).toEqual([
+    {
+      workspace: "workspace",
+      body: {
+        term: "what audio",
+        preferred_form: "Whadio",
+        description: "",
+        source_meeting_id: "meeting",
+      },
+    },
+  ]);
 });
