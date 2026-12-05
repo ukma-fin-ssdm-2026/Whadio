@@ -12,7 +12,7 @@ empty Google Cloud account, and how it is operated.
 
 | Resource | Name and settings |
 |---|---|
-| Project | `whadio`, on a free-trial billing account |
+| Project | ID `whadio`, on a free-trial billing account |
 | Region and zone | `europe-north1`, `europe-north1-c` |
 | VM | `whadio-1`: `e2-standard-2` (2 vCPU, 8 GB), Ubuntu 24.04 LTS, 80 GB `pd-balanced` disk, network tag `whadio-web` |
 | Static IP | `whadio-ip`, regional, attached to `whadio-1` |
@@ -38,7 +38,9 @@ In the Google Cloud console:
 1. Start the free trial. It gives a credit for 90 days. Do not activate the full account during
    the trial: until then, Google stops the resources when the credit ends instead of charging the
    card.
-2. Create the project `whadio` and link it to the trial billing account.
+2. Create a project and link it to the trial billing account. Project IDs are unique across Google
+   Cloud, so a new project gets an ID other than `whadio`. The commands below write it as
+   `PROJECT_ID`: replace it with the new project's ID.
 3. Under **Billing → Budgets & alerts**, create a budget for the project with email alerts at 50%,
    75% and 90%.
 
@@ -49,6 +51,10 @@ create the API key in that workspace.
 
 ```bash
 gcloud init
+```
+
+```bash
+gcloud config set project PROJECT_ID
 ```
 
 ```bash
@@ -91,7 +97,7 @@ gcloud compute instances create whadio-1 \
   --boot-disk-size=80GB --boot-disk-type=pd-balanced \
   --address=whadio-ip \
   --tags=whadio-web \
-  --service-account=whadio-vm@whadio.iam.gserviceaccount.com \
+  --service-account=whadio-vm@PROJECT_ID.iam.gserviceaccount.com \
   --scopes=cloud-platform
 ```
 
@@ -107,6 +113,9 @@ gcloud compute disks add-resource-policies whadio-1 --resource-policies=whadio-d
 
 1. In the console, open **Network services → Cloud Domains**, register `whadio.com` and choose
    Cloud DNS for it. The registration creates the zone `whadio-com`, but no address record.
+   `whadio.com` and its zone already exist in the project `whadio`: to rebuild in another
+   project, add `--project=whadio` to the record command below, or register a domain you control
+   and use its name instead of `app.whadio.com` throughout this guide.
 2. Point `app.whadio.com` at the static IP:
 
    ```bash
@@ -132,7 +141,7 @@ gcloud secrets create whadio-env --data-file=PATH_TO_YOUR_COPY
 ```
 
 ```bash
-gcloud secrets add-iam-policy-binding whadio-env --member=serviceAccount:whadio-vm@whadio.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+gcloud secrets add-iam-policy-binding whadio-env --member=serviceAccount:whadio-vm@PROJECT_ID.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
 ```
 
 Delete the local copy afterwards; the secret is the copy that counts.
@@ -156,8 +165,7 @@ On the VM:
    ```bash
    git clone https://github.com/ukma-fin-ssdm-2026/Whadio.git ~/Whadio
    cd ~/Whadio
-   gcloud secrets versions access latest --secret=whadio-env > .env
-   chmod 600 .env
+   (umask 077 && gcloud secrets versions access latest --secret=whadio-env > .env)
    ```
 
 ### 7. TLS certificate
@@ -219,14 +227,15 @@ first.
 ### Changing the configuration
 
 Add a new version of the secret from your computer, then fetch it on the VM and restart the
-stack:
+stack. The VM writes the new version to `.env.next` first and replaces `.env` only after Compose
+accepts it, so a failed fetch leaves the running configuration in place:
 
 ```bash
 gcloud secrets versions add whadio-env --data-file=PATH_TO_YOUR_COPY
 ```
 
 ```bash
-cd ~/Whadio && gcloud secrets versions access latest --secret=whadio-env > .env && sudo docker compose up --detach --wait
+cd ~/Whadio && (umask 077 && gcloud secrets versions access latest --secret=whadio-env > .env.next) && sudo docker compose --env-file .env.next config --quiet && mv .env.next .env && sudo docker compose up --detach --wait
 ```
 
 Secret Manager bills active versions beyond six, so disable old versions
@@ -288,8 +297,7 @@ The static IP stays attached. After the start, run `sudo docker compose up --det
 
 ### Restoring from a snapshot
 
-List the snapshots, create a disk from one, and create a VM from that disk with the same settings
-as in step 3, using `--disk=name=DISK,boot=yes` instead of the image and disk options:
+List the snapshots and create a disk from one:
 
 ```bash
 gcloud compute snapshots list --filter="sourceDisk~whadio-1"
@@ -299,7 +307,36 @@ gcloud compute snapshots list --filter="sourceDisk~whadio-1"
 gcloud compute disks create whadio-restored --source-snapshot=SNAPSHOT --type=pd-balanced
 ```
 
-The static IP can be attached to one VM only: delete or stop the old VM first.
+The static IP stays attached to the old VM even while it is stopped, so remove it from the old VM
+first:
+
+```bash
+gcloud compute instances delete-access-config whadio-1 --access-config-name=external-nat
+```
+
+Create the new VM from the restored disk, with the static IP and the settings of step 3, and give
+its disk the snapshot schedule:
+
+```bash
+gcloud compute instances create whadio-2 \
+  --machine-type=e2-standard-2 \
+  --disk=name=whadio-restored,boot=yes \
+  --address=whadio-ip \
+  --tags=whadio-web \
+  --service-account=whadio-vm@PROJECT_ID.iam.gserviceaccount.com \
+  --scopes=cloud-platform
+```
+
+```bash
+gcloud compute disks add-resource-policies whadio-restored --resource-policies=whadio-daily
+```
+
+On the new VM, run `sudo docker compose up --detach --wait` in `~/Whadio`. Then check the site
+through its public name:
+
+```bash
+curl -fsS https://app.whadio.com/health
+```
 
 ### Costs
 
