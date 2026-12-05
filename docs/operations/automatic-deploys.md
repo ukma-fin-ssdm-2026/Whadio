@@ -14,12 +14,20 @@ nothing else: no shell, no port forwarding. The script:
 1. refuses anything but a full SHA of a commit on `main`, and a second deploy at the same time;
 2. checks the commit out in `/opt/whadio` and writes `.env` from the `whadio-env` secret, with
    `IMAGE_TAG=<SHA>` added, so every `docker compose` command there uses the deployed images;
-3. pulls the images and dumps the database. If any of this fails, it puts the checkout and `.env`
-   back, and the running stack is untouched;
-4. starts the stack and checks `https://app.whadio.com/health` through the VM's own nginx;
-5. if the new commit does not come up healthy, returns to the running commit, first restoring the
-   dump when a migration ran, and fails the CI job;
-6. after a success, removes images unused for 7 days and dumps older than 7 days.
+3. pulls the images. If this fails, it puts the checkout and `.env` back, and the running stack is
+   untouched;
+4. stops `web` and the scheduler, the only services that write to the database, and dumps it. The
+   API is down from here until the new commit starts, usually for a minute or two, and every write
+   the running commit accepted is in the dump. If the dump fails, it starts the running commit
+   again;
+5. starts the stack and checks `https://app.whadio.com/health` through the VM's own nginx;
+6. if the new commit does not come up healthy, returns to the running commit, first restoring the
+   dump when a migration ran, and fails the CI job. Writes the new commit accepted before its check
+   failed belong to its schema and go with the restore;
+7. after a success, removes images unused for 7 days and dumps older than 7 days.
+
+If returning to the running commit fails at any point, the script says that the instance needs a
+manual fix and exits with status 2.
 
 ## One-time setup
 

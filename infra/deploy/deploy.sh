@@ -12,7 +12,8 @@ main() {
     fi
 
     cd "$(dirname "$(readlink -f "$0")")/../.."
-    exec 9> /run/lock/whadio-deploy.lock
+    # The checkout's directory, not the script: a checkout replaces the script's file.
+    exec 9< .
     if ! flock --nonblock 9; then
         echo "Another deploy is running" >&2
         return 75
@@ -31,10 +32,25 @@ main() {
     cp .env .env.previous
 
     echo "Preparing $sha; $previous keeps running"
-    if ! switch_to "$sha" || ! docker compose pull --quiet || ! revision=$(database_revision) ||
-        ! docker compose exec -T postgres pg_dump --username=postgres --format=custom whadio > "$dump"; then
+    if ! switch_to "$sha" || ! docker compose pull --quiet; then
         echo "Could not prepare $sha; nothing was changed" >&2
-        switch_back "$previous"
+        if ! switch_back "$previous"; then
+            needs_manual_fix "$previous"
+            return 2
+        fi
+        return 1
+    fi
+
+    # Only web and the scheduler write to the database: with them stopped, nothing commits after
+    # the backup, so restoring it loses no write the running commit accepted.
+    echo "Pausing writes and backing up the database"
+    if ! docker compose stop web scheduler || ! revision=$(database_revision) ||
+        ! docker compose exec -T postgres pg_dump --username=postgres --format=custom whadio > "$dump"; then
+        echo "Could not back up the database; restarting $previous" >&2
+        if ! { switch_back "$previous" && start && healthy; }; then
+            needs_manual_fix "$previous"
+            return 2
+        fi
         return 1
     fi
 
@@ -47,20 +63,31 @@ main() {
     fi
 
     echo "$sha did not come up healthy; rolling back to $previous" >&2
-    switch_back "$previous"
-    if [[ $(database_revision) != "$revision" ]]; then
-        echo "Restoring the database as it was before the migrations" >&2
-        docker compose stop web scheduler notes-worker asr-worker
-        # --create drops and recreates the database, so tables a new migration added go too.
-        docker compose exec -T postgres pg_restore --username=postgres --dbname=postgres --clean \
-            --create --exit-on-error < "$dump"
-    fi
-    if ! start || ! healthy; then
-        echo "Rolling back to $previous failed: the instance needs a manual fix" >&2
+    if ! roll_back "$previous" "$revision" "$dump"; then
+        needs_manual_fix "$previous"
         return 2
     fi
     echo "Rolled back to $previous" >&2
     return 1
+}
+
+# Returns to the running commit, restoring the backup first if a migration ran since.
+roll_back() {
+    switch_back "$1" || return
+    if [[ $(database_revision) != "$2" ]]; then
+        echo "Restoring the database as it was before the migrations" >&2
+        # --create drops and recreates the database, so tables a new migration added go too.
+        if ! docker compose stop web scheduler ||
+            ! docker compose exec -T postgres pg_restore --username=postgres --dbname=postgres \
+                --clean --create --exit-on-error < "$3"; then
+            return 1
+        fi
+    fi
+    start && healthy
+}
+
+needs_manual_fix() {
+    echo "Returning to $1 failed: the instance needs a manual fix" >&2
 }
 
 # Checks out the commit and writes .env from the configuration secret, pinned to its images.
@@ -73,9 +100,7 @@ switch_to() {
 }
 
 switch_back() {
-    git checkout --quiet --detach "$1"
-    rm -f .env.next
-    mv .env.previous .env
+    git checkout --quiet --detach "$1" && rm -f .env.next && mv .env.previous .env
 }
 
 database_revision() {
