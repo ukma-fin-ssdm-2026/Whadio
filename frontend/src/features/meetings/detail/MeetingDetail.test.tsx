@@ -1,4 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ComponentProps, StrictMode } from "react";
 import { expect, test, vi } from "vitest";
@@ -97,6 +104,20 @@ function detail(changes: Partial<ComponentProps<typeof MeetingDetail>> = {}) {
 
 function renderDetail(changes: Partial<ComponentProps<typeof MeetingDetail>> = {}) {
   return renderWithProviders(detail(changes), createTestQueryClient());
+}
+
+function renderDetailWithRouter(changes: Partial<ComponentProps<typeof MeetingDetail>> = {}) {
+  const rootRoute = createRootRoute();
+  const anyPath = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "$",
+    component: () => detail(changes),
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([anyPath]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return renderWithProviders(<RouterProvider router={router} />, createTestQueryClient());
 }
 
 async function openTranscriptDownloads() {
@@ -239,7 +260,7 @@ test("notes show linked context chips and mark deleted meetings", async () => {
   ]);
 
   // Act
-  renderDetail();
+  renderDetailWithRouter();
 
   // Assert
   expect(await screen.findByRole("link", { name: "Planning" })).toHaveAttribute(
@@ -587,7 +608,8 @@ async function loadSecondVersionsPage() {
 
 async function showEarlierNotes() {
   serveNoteVersions();
-  const view = await openNoteVersions();
+  const view = renderDetailWithRouter();
+  await view.user.click(await screen.findByRole("button", { name: "Notes versions" }));
   await view.user.click(await screen.findByRole("menuitem", { name: /^Detailed · / }));
   return view;
 }
