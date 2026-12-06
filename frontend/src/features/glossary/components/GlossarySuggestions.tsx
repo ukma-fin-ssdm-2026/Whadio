@@ -79,7 +79,7 @@ function ReviewSuggestions<T extends SuggestedTerm>({
   const notify = useNotify();
   const addTerm = useAddTerm(workspaceId);
   const [opened] = useState(suggestions);
-  const { control, handleSubmit, setError, formState } = useForm({
+  const { control, handleSubmit, formState } = useForm({
     resolver: zodResolver(suggestionsForm),
     defaultValues: {
       rows: opened.map(({ heard, corrected }, source) => ({
@@ -94,8 +94,14 @@ function ReviewSuggestions<T extends SuggestedTerm>({
   const rows = useWatch({ control, name: "rows" });
   const chosen = rows.filter(({ selected }) => selected).length;
   const pending = formState.isSubmitting;
+  const [refusals, setRefusals] = useState<{ term: string; message: string }[]>([]);
+  const refusalOf = (index: number) => {
+    const refused = refusals[index];
+    return refused && refused.term === rows[index]?.term ? refused.message : undefined;
+  };
 
   const submit = handleSubmit(async (values) => {
+    setRefusals([]);
     const picked = values.rows.filter(({ selected }) => selected);
     const results = await Promise.allSettled(
       picked.map(({ term, preferred_form }) =>
@@ -120,9 +126,8 @@ function ReviewSuggestions<T extends SuggestedTerm>({
       return suggestion ? [{ ...suggestion, heard: row.term, corrected: row.preferred_form }] : [];
     });
     replace(refused.map(({ row }) => row));
-    refused.forEach(({ message }, index) => {
-      setError(`rows.${index}.term`, { type: "server", message });
-    });
+    // Not setError: react-hook-form 7.92+ re-validates the array after replace() and drops them.
+    setRefusals(refused.map(({ row, message }) => ({ term: row.term, message })));
     onRemaining(left);
   });
 
@@ -159,6 +164,7 @@ function ReviewSuggestions<T extends SuggestedTerm>({
                 size="small"
                 autoComplete="off"
                 fullWidth
+                serverError={refusalOf(index)}
               />
               <FormTextField
                 control={control}

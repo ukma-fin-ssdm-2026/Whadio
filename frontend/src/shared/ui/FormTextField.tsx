@@ -11,13 +11,21 @@ type FormTextFieldProps<
   TName extends FieldPathByValue<TValues, string>,
   TTransformed,
 > = Required<Pick<UseControllerProps<TValues, TName, TTransformed>, "control" | "name">> &
-  Omit<TextFieldProps, "name" | "value" | "defaultValue" | "onChange" | "onBlur" | "error">;
+  Omit<TextFieldProps, "name" | "value" | "defaultValue" | "onChange" | "onBlur" | "error"> & {
+    serverError?: string | undefined;
+  };
 
 export function FormTextField<
   TValues extends FieldValues,
   TName extends FieldPathByValue<TValues, string>,
   TTransformed,
->({ control, name, helperText, ...props }: FormTextFieldProps<TValues, TName, TTransformed>) {
+>({
+  control,
+  name,
+  helperText,
+  serverError,
+  ...props
+}: FormTextFieldProps<TValues, TName, TTransformed>) {
   return (
     <Controller
       control={control}
@@ -27,8 +35,8 @@ export function FormTextField<
           {...props}
           {...field}
           inputRef={ref}
-          error={Boolean(error)}
-          helperText={error?.message ?? helperText}
+          error={Boolean(error ?? serverError)}
+          helperText={error?.message ?? serverError ?? helperText}
         />
       )}
     />
