@@ -13,7 +13,29 @@ import { createApp } from "./create-app";
 import { AppProviders } from "./providers";
 
 const EMAIL = "member@example.com";
-const CONFIRMATION = "If an account exists for that email, we'll send a reset link.";
+const KINDS = [
+  {
+    kind: "password reset",
+    path: "/forgot-password",
+    api: "/api/v1/password-resets",
+    link: "Forgot password?",
+    submit: "Send reset link",
+    confirmation: "If an account exists for that email, we'll send a reset link.",
+    failure: "Could not request a reset link. Try again.",
+    inviteOnly: "Ask your instance operator for a password reset link.",
+  },
+  {
+    kind: "registration",
+    path: "/register",
+    api: "/api/v1/registrations",
+    link: "Create an account",
+    submit: "Send registration link",
+    confirmation:
+      "We'll email that address a link to continue, unless we sent one in the last 20 minutes.",
+    failure: "Could not request a registration link. Try again.",
+    inviteOnly: "Ask your instance operator for a registration link.",
+  },
+] as const;
 
 function reportMode(mode: Schemas["InstanceRead"]["registration_mode"]) {
   server.use(
@@ -57,9 +79,13 @@ function open(path: string) {
   return { user: userEvent.setup(), queryClient };
 }
 
-async function submitEmail(user: ReturnType<typeof userEvent.setup>, email = EMAIL) {
+async function submitEmail(
+  user: ReturnType<typeof userEvent.setup>,
+  submit: string,
+  email = EMAIL,
+) {
   await user.type(await screen.findByRole("textbox", { name: "Email" }), email);
-  await user.click(screen.getByRole("button", { name: "Send reset link" }));
+  await user.click(screen.getByRole("button", { name: submit }));
 }
 
 async function refreshMode(queryClient: QueryClient) {
@@ -70,19 +96,19 @@ async function refreshMode(queryClient: QueryClient) {
   });
 }
 
-test("sign-in links to the email reset form on a verified instance", async () => {
+test.for(KINDS)("sign-in links to the $kind form on a verified instance", async (k) => {
   // Arrange
   reportMode("verified");
   const { user } = open("/sign-in");
 
   // Act
-  await user.click(await screen.findByRole("link", { name: "Forgot password?" }));
+  await user.click(await screen.findByRole("link", { name: k.link }));
 
   // Assert
-  expect(await screen.findByRole("button", { name: "Send reset link" })).toBeEnabled();
+  expect(await screen.findByRole("button", { name: k.submit })).toBeEnabled();
 });
 
-test("sign-in waits for a verified response before showing the reset link", async () => {
+test("sign-in waits for a verified response before showing the account links", async () => {
   // Arrange
   const lookup = holdModeLookup();
 
@@ -93,42 +119,52 @@ test("sign-in waits for a verified response before showing the reset link", asyn
   // Assert
   try {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
-    expect(screen.queryByRole("link", { name: "Forgot password?" })).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("link")).toHaveLength(0);
   } finally {
     lookup.release();
   }
   await screen.findByRole("link", { name: "Forgot password?" });
 });
 
-test.for([
-  ["an in-app destination", "/meetings/meeting?tab=transcript", "/meetings/meeting?tab=transcript"],
-  ["an external destination", "//example.com", null],
-  ["a destination with a fragment", "/meetings/meeting#token=synthetic", "/meetings/meeting"],
-] as const)(
-  "the reset detour preserves only the safe path for %s",
-  async ([, target, expected]) => {
+test.for(
+  KINDS.flatMap((k) =>
+    (
+      [
+        [
+          "an in-app destination",
+          "/meetings/meeting?tab=transcript",
+          "/meetings/meeting?tab=transcript",
+        ],
+        ["an external destination", "//example.com", null],
+        ["a destination with a fragment", "/meetings/meeting#token=synthetic", "/meetings/meeting"],
+      ] as const
+    ).map(([label, target, expected]) => ({ ...k, label, target, expected })),
+  ),
+)(
+  "the $kind detour preserves only the safe path for $label",
+  async ({ link, target, expected }) => {
     // Arrange
     reportMode("verified");
     const { user } = open(`/sign-in?${new URLSearchParams({ redirect: target })}`);
 
     // Act
-    await user.click(await screen.findByRole("link", { name: "Forgot password?" }));
-    const resetTarget = new URLSearchParams(window.location.search).get("redirect");
+    await user.click(await screen.findByRole("link", { name: link }));
+    const detourTarget = new URLSearchParams(window.location.search).get("redirect");
     await user.click(await screen.findByRole("link", { name: "Back to sign in" }));
 
     // Assert
     await screen.findByRole("heading", { name: "Sign in" });
-    expect([resetTarget, new URLSearchParams(window.location.search).get("redirect")]).toEqual([
+    expect([detourTarget, new URLSearchParams(window.location.search).get("redirect")]).toEqual([
       expected,
       expected,
     ]);
   },
 );
 
-test("a direct reset page visit does not send an unsafe destination back to sign-in", async () => {
+test.for(KINDS)("a direct $kind visit sends no unsafe destination back to sign-in", async (k) => {
   // Arrange
   reportMode("verified");
-  const { user } = open(`/forgot-password?${new URLSearchParams({ redirect: "//example.com" })}`);
+  const { user } = open(`${k.path}?${new URLSearchParams({ redirect: "//example.com" })}`);
 
   // Act
   await user.click(await screen.findByRole("link", { name: "Back to sign in" }));
@@ -138,7 +174,7 @@ test("a direct reset page visit does not send an unsafe destination back to sign
   expect(new URLSearchParams(window.location.search).has("redirect")).toBe(false);
 });
 
-test("sign-in offers no password reset on an invite-only instance", async () => {
+test.for(KINDS)("sign-in offers no $kind on an invite-only instance", async (k) => {
   // Arrange
   reportMode("invite-only");
   const { queryClient } = open("/sign-in");
@@ -149,10 +185,10 @@ test("sign-in offers no password reset on an invite-only instance", async () => 
   );
 
   // Assert
-  expect(screen.queryByRole("link", { name: "Forgot password?" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: k.link })).not.toBeInTheDocument();
 });
 
-test("sign-in recovers the reset link after a dropped mode lookup", async () => {
+test.for(KINDS)("sign-in recovers the $kind link after a dropped mode lookup", async (k) => {
   // Arrange
   reportMode("verified");
   server.use(rawHttp.get("/api/v1/instance", () => HttpResponse.error(), { once: true }));
@@ -161,10 +197,10 @@ test("sign-in recovers the reset link after a dropped mode lookup", async () => 
   open("/sign-in");
 
   // Assert
-  expect(await screen.findByRole("link", { name: "Forgot password?" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: k.link })).toBeVisible();
 });
 
-test("sign-in stays usable when it cannot determine the instance mode", async () => {
+test.for(KINDS)("sign-in stays usable without a $kind link if the mode is unknown", async (k) => {
   // Arrange
   failModeLookup();
   const { queryClient } = open("/sign-in");
@@ -176,33 +212,33 @@ test("sign-in stays usable when it cannot determine the instance mode", async ()
 
   // Assert
   expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
-  expect(screen.queryByRole("link", { name: "Forgot password?" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: k.link })).not.toBeInTheDocument();
 });
 
-test("an invite-only instance explains operator recovery to a direct visitor", async () => {
+test.for(KINDS)("invite-only sends a direct $kind visitor to the operator", async (k) => {
   // Arrange
   reportMode("invite-only");
 
   // Act
-  open("/forgot-password");
+  open(k.path);
 
   // Assert
-  expect(await screen.findByRole("alert")).toHaveTextContent("Ask your instance operator");
-  expect(screen.queryByRole("button", { name: "Send reset link" })).not.toBeInTheDocument();
+  expect(await screen.findByRole("alert")).toHaveTextContent(k.inviteOnly);
+  expect(screen.queryByRole("button", { name: k.submit })).not.toBeInTheDocument();
 });
 
-test("a direct visitor waits for the mode before they can request a reset", async () => {
+test.for(KINDS)("a direct visitor waits for the mode before a $kind request", async (k) => {
   // Arrange
   const lookup = holdModeLookup();
 
   // Act
-  open("/forgot-password");
+  open(k.path);
   await lookup.started;
 
   // Assert
   try {
     expect(
-      screen.getByRole("progressbar", { name: "Checking if password reset is available" }),
+      screen.getByRole("progressbar", { name: `Checking if ${k.kind} is available` }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "Email" })).not.toBeInTheDocument();
   } finally {
@@ -211,11 +247,11 @@ test("a direct visitor waits for the mode before they can request a reset", asyn
   await screen.findByRole("textbox", { name: "Email" });
 });
 
-test("a direct visitor gets a way back when the mode lookup fails", async () => {
+test.for(KINDS)("a direct $kind visitor gets a way back when the mode lookup fails", async (k) => {
   // Arrange
   failModeLookup();
-  const { user } = open("/forgot-password");
-  await screen.findByText("Could not check if password reset is available.");
+  const { user } = open(k.path);
+  await screen.findByText(`Could not check if ${k.kind} is available.`);
 
   // Act
   await user.click(screen.getByRole("link", { name: "Back to sign in" }));
@@ -224,7 +260,7 @@ test("a direct visitor gets a way back when the mode lookup fails", async () => 
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
 });
 
-test("an unauthorized response from the public mode lookup keeps the visitor on the reset page", async () => {
+test.for(KINDS)("a 401 mode lookup keeps the visitor on the $kind page", async (k) => {
   // Arrange
   server.use(
     rawHttp.get("/api/v1/instance", () =>
@@ -233,59 +269,60 @@ test("an unauthorized response from the public mode lookup keeps the visitor on 
   );
 
   // Act
-  open("/forgot-password");
+  open(k.path);
 
   // Assert
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Could not check if password reset is available.",
+    `Could not check if ${k.kind} is available.`,
   );
 });
 
-test.for([EMAIL, "alice/ops@example.com", "mårten@example.com"])(
-  "the email form sends %s and displays the API confirmation",
-  async (email) => {
-    // Arrange
-    const requests: unknown[] = [];
-    reportMode("verified");
-    server.use(
-      http.post("/api/v1/password-resets", async ({ request, response }) => {
-        requests.push(await request.json());
-        return response(202).json({ message: CONFIRMATION });
-      }),
-    );
-    const { user } = open("/forgot-password");
-
-    // Act
-    await submitEmail(user, email);
-
-    // Assert
-    expect(await screen.findByRole("alert")).toHaveTextContent(CONFIRMATION);
-    expect(requests).toEqual([{ email }]);
-    expect(screen.queryByRole("textbox", { name: "Email" })).not.toBeInTheDocument();
-  },
-);
-
-test("an invalid email is refused before it reaches the server", async () => {
+test.for(
+  KINDS.flatMap((k) =>
+    [EMAIL, "alice/ops@example.com", "mårten@example.com"].map((email) => ({ ...k, email })),
+  ),
+)("the $kind form sends $email and displays the API confirmation", async ({ email, ...k }) => {
   // Arrange
   const requests: unknown[] = [];
   reportMode("verified");
   server.use(
-    http.post("/api/v1/password-resets", async ({ request, response }) => {
+    http.post(k.api, async ({ request, response }) => {
       requests.push(await request.json());
-      return response(202).json({ message: CONFIRMATION });
+      return response(202).json({ message: k.confirmation });
     }),
   );
-  const { user } = open("/forgot-password");
+  const { user } = open(k.path);
 
   // Act
-  await submitEmail(user, "invalid-address");
+  await submitEmail(user, k.submit, email);
+
+  // Assert
+  expect(await screen.findByRole("alert")).toHaveTextContent(k.confirmation);
+  expect(requests).toEqual([{ email }]);
+  expect(screen.queryByRole("textbox", { name: "Email" })).not.toBeInTheDocument();
+});
+
+test.for(KINDS)("an invalid $kind email is refused before it reaches the server", async (k) => {
+  // Arrange
+  const requests: unknown[] = [];
+  reportMode("verified");
+  server.use(
+    http.post(k.api, async ({ request, response }) => {
+      requests.push(await request.json());
+      return response(202).json({ message: k.confirmation });
+    }),
+  );
+  const { user } = open(k.path);
+
+  // Act
+  await submitEmail(user, k.submit, "invalid-address");
 
   // Assert
   expect(await screen.findByText("Enter a valid email address")).toBeInTheDocument();
   expect(requests).toHaveLength(0);
 });
 
-test("the form sends an address of 254 characters but refuses a longer one locally", async () => {
+test.for(KINDS)("the $kind form sends 254 characters but refuses a longer address", async (k) => {
   // Arrange
   const prefix = `${"a".repeat(64)}@${"b".repeat(63)}.${"c".repeat(63)}.`;
   const email = `${prefix}${"d".repeat(57)}.com`;
@@ -293,14 +330,14 @@ test("the form sends an address of 254 characters but refuses a longer one local
   const requests: unknown[] = [];
   reportMode("verified");
   server.use(
-    http.post("/api/v1/password-resets", async ({ request, response }) => {
+    http.post(k.api, async ({ request, response }) => {
       requests.push(await request.json());
-      return response(202).json({ message: CONFIRMATION });
+      return response(202).json({ message: k.confirmation });
     }),
   );
-  const { user } = open("/forgot-password");
+  const { user } = open(k.path);
   const input = await screen.findByRole("textbox", { name: "Email" });
-  const submit = screen.getByRole("button", { name: "Send reset link" });
+  const submit = screen.getByRole("button", { name: k.submit });
 
   // Act
   fireEvent.change(input, { target: { value: longEmail } });
@@ -310,44 +347,40 @@ test("the form sends an address of 254 characters but refuses a longer one local
   await user.click(submit);
 
   // Assert
-  await screen.findByText(CONFIRMATION);
+  await screen.findByText(k.confirmation);
   expect(requests).toEqual([{ email }]);
 });
 
-test("an accepted reset keeps its confirmation after a failed background mode check", async () => {
+test.for(KINDS)("an accepted $kind keeps its confirmation after a failed mode check", async (k) => {
   // Arrange
   reportMode("verified");
-  server.use(
-    http.post("/api/v1/password-resets", ({ response }) =>
-      response(202).json({ message: CONFIRMATION }),
-    ),
-  );
-  const { user, queryClient } = open("/forgot-password");
-  await submitEmail(user);
-  await screen.findByText(CONFIRMATION);
+  server.use(http.post(k.api, ({ response }) => response(202).json({ message: k.confirmation })));
+  const { user, queryClient } = open(k.path);
+  await submitEmail(user, k.submit);
+  await screen.findByText(k.confirmation);
   failModeLookup();
 
   // Act
   await refreshMode(queryClient);
 
   // Assert
-  expect(screen.getByRole("alert")).toHaveTextContent(CONFIRMATION);
+  expect(screen.getByRole("alert")).toHaveTextContent(k.confirmation);
 });
 
-test("a pending request keeps the controls disabled through a failed mode refresh", async () => {
+test.for(KINDS)("a failed mode refresh keeps a pending $kind form disabled", async (k) => {
   // Arrange
   const pending = deferred();
   let requests = 0;
   reportMode("verified");
   server.use(
-    http.post("/api/v1/password-resets", async ({ response }) => {
+    http.post(k.api, async ({ response }) => {
       requests += 1;
       await pending.promise;
-      return response(202).json({ message: CONFIRMATION });
+      return response(202).json({ message: k.confirmation });
     }),
   );
-  const { user, queryClient } = open("/forgot-password");
-  await submitEmail(user);
+  const { user, queryClient } = open(k.path);
+  await submitEmail(user, k.submit);
 
   // Act
   try {
@@ -364,59 +397,59 @@ test("a pending request keeps the controls disabled through a failed mode refres
   }
 
   // Assert
-  await screen.findByText(CONFIRMATION);
+  await screen.findByText(k.confirmation);
   expect(requests).toBe(1);
 });
 
-test("a switch to invite-only during submission hides the stale reset form and link", async () => {
+test.for(KINDS)("a switch to invite-only hides the stale $kind form and link", async (k) => {
   // Arrange
   reportMode("verified");
   server.use(
-    http.post("/api/v1/password-resets", ({ response }) =>
+    http.post(k.api, ({ response }) =>
       response(403).json(errorBody("INVITE_ONLY_INSTANCE", "Invite-only instance")),
     ),
   );
-  const { user } = open("/forgot-password");
+  const { user } = open(k.path);
 
   // Act
-  await submitEmail(user);
-  await screen.findByText("Ask your instance operator for a password reset link.");
+  await submitEmail(user, k.submit);
+  await screen.findByText(k.inviteOnly);
   await user.click(screen.getByRole("link", { name: "Back to sign in" }));
 
   // Assert
   await screen.findByRole("heading", { name: "Sign in" });
-  expect(screen.queryByRole("link", { name: "Forgot password?" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: k.link })).not.toBeInTheDocument();
 });
 
-test("a temporary outage allows retry with the entered email", async () => {
+test.for(KINDS)("a temporary outage allows a $kind retry with the entered email", async (k) => {
   // Arrange
   let requests = 0;
   reportMode("verified");
   server.use(
-    http.post("/api/v1/password-resets", ({ response }) => {
+    http.post(k.api, ({ response }) => {
       requests += 1;
       return requests === 1
         ? response(503).json(errorBody("INTEGRATION_UNAVAILABLE", "Unavailable"))
-        : response(202).json({ message: CONFIRMATION });
+        : response(202).json({ message: k.confirmation });
     }),
   );
-  const { user } = open("/forgot-password");
-  await submitEmail(user);
-  await screen.findByText("Could not request a reset link. Try again.");
+  const { user } = open(k.path);
+  await submitEmail(user, k.submit);
+  await screen.findByText(k.failure);
 
   // Act
-  await user.click(screen.getByRole("button", { name: "Send reset link" }));
+  await user.click(screen.getByRole("button", { name: k.submit }));
 
   // Assert
-  expect(await screen.findByRole("alert")).toHaveTextContent(CONFIRMATION);
+  expect(await screen.findByRole("alert")).toHaveTextContent(k.confirmation);
 });
 
-test("a server validation error is shown beside the email field", async () => {
+test.for(KINDS)("a server validation error is shown beside the $kind email field", async (k) => {
   // Arrange
   const message = "Enter an email address accepted by this instance";
   reportMode("verified");
   server.use(
-    http.post("/api/v1/password-resets", ({ response }) =>
+    http.post(k.api, ({ response }) =>
       response(422).json({
         error: {
           ...errorBody("VALIDATION_ERROR", "Invalid address").error,
@@ -425,10 +458,10 @@ test("a server validation error is shown beside the email field", async () => {
       }),
     ),
   );
-  const { user } = open("/forgot-password");
+  const { user } = open(k.path);
 
   // Act
-  await submitEmail(user);
+  await submitEmail(user, k.submit);
 
   // Assert
   expect(await screen.findByRole("alert")).toHaveTextContent(message);

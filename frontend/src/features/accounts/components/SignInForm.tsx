@@ -31,14 +31,14 @@ interface SignInFormProps {
   onSignedIn: (user: Schemas["UserRead"]) => void;
   sessionRefused?: boolean;
   confirmation?: string;
-  forgotPasswordLink?: ReactNode;
+  accountLinks?: ReactNode;
 }
 
 export function SignInForm({
   onSignedIn,
   sessionRefused,
   confirmation,
-  forgotPasswordLink,
+  accountLinks,
 }: SignInFormProps) {
   const signIn = useSignIn();
   const { control, handleSubmit, setError, formState } = useForm({
@@ -99,7 +99,7 @@ export function SignInForm({
         <Button type="submit" variant="contained" disabled={signIn.isPending}>
           {signIn.isPending ? "Signing in..." : "Sign in"}
         </Button>
-        {forgotPasswordLink}
+        {accountLinks}
       </Card>
     </Box>
   );

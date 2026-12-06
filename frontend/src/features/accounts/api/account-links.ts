@@ -2,6 +2,10 @@ import { apiClient } from "@/shared/api/client";
 import type { Schemas } from "@/shared/api/types";
 import { expectNoContent, unwrap } from "@/shared/api/unwrap";
 
+export function requestRegistration(body: Schemas["RegistrationRequest"]) {
+  return unwrap(apiClient.POST("/api/v1/registrations", { body }));
+}
+
 export function requestPasswordReset(body: Schemas["PasswordResetRequest"]) {
   return unwrap(apiClient.POST("/api/v1/password-resets", { body }));
 }
