@@ -61,26 +61,9 @@ gcloud secrets versions add whadio-env --data-file=whadio-env && shred -u whadio
 
 ### 3. The deploy user and its checkout
 
-Connect to the VM with `gcloud compute ssh whadio-1` and run the rest of this step there.
-
-The `docker` group can control every container, which is as much as root on this VM. The forced
-command is what keeps the deploy key from using that.
-
-```bash
-sudo useradd --create-home --shell /bin/bash --groups docker deploy
-```
-
-Clone the repository into `/opt/whadio` for the `deploy` user, and copy over the certificate and
-the current configuration from the first install:
-
-```bash
-sudo git clone https://github.com/ukma-fin-ssdm-2026/Whadio.git /opt/whadio
-sudo chown -R deploy:deploy /opt/whadio
-sudo cp -a ~/Whadio/certs /opt/whadio/
-sudo install -m 600 -o deploy -g deploy ~/Whadio/.env /opt/whadio/.env
-```
-
-`cp -a` keeps uid 101 as the owner of the private key, which nginx needs.
+The first install created both: step 6 of [Public instance on Google
+Cloud](public-instance.md#6-the-vm) adds the `deploy` user and clones `/opt/whadio`, where the
+stack runs. Connect to the VM with `gcloud compute ssh whadio-1` for the steps that follow.
 
 ### 4. Check that the deploy user reads the secret
 
@@ -164,9 +147,9 @@ sudo -iu deploy
 cd /opt/whadio && infra/deploy/deploy.sh SHA
 ```
 
-It ends with "Deployed SHA". The Compose project keeps the name `whadio`, so this deploy takes over
-the containers that the first install started from `~/Whadio`, with the same volumes and data.
-`docker compose ps` in `/opt/whadio` now lists the `ghcr.io` images.
+It ends with "Deployed SHA". The deploy replaces the images that the first install built with the
+ones CI published, and keeps the volumes and data. `docker compose ps` in `/opt/whadio` now lists
+the `ghcr.io` images.
 
 ### 9. The rollback drill
 
@@ -193,18 +176,6 @@ The next push to `main` that changes code is deployed. Its run's "Deploy the pub
 must succeed. Deleting the variable turns automatic deploys off again. GitHub reads the variable
 when a run starts, so either change applies only to runs that start after it: a run already in
 progress keeps the value it started with.
-
-### 11. Clean up
-
-After the first automatic deploy succeeds, remove the first install's checkout, which holds a copy
-of the configuration:
-
-```bash
-rm -rf ~/Whadio
-```
-
-Then install the certificate renewal hooks, which act on `/opt/whadio`, as
-[Renewing the certificate](public-instance.md#renewing-the-certificate) describes.
 
 ## Operating the deploys
 

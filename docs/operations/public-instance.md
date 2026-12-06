@@ -172,40 +172,51 @@ On the VM:
 1. Install Docker Engine and the Compose plugin from Docker's apt repository, as [Docker's guide
    for Ubuntu](https://docs.docker.com/engine/install/ubuntu/) describes, and install `certbot`
    with `sudo apt install certbot`.
-2. Clone the repository and fetch the configuration. The VM's Ubuntu image includes the Google
-   Cloud CLI, which authenticates as `whadio-vm`:
+2. Create the `deploy` user, which runs the stack. The `docker` group can control every container,
+   which is as much as root on this VM; the deploy key's forced command keeps the key from using
+   that.
 
    ```bash
-   git clone https://github.com/ukma-fin-ssdm-2026/Whadio.git ~/Whadio
-   cd ~/Whadio
-   (umask 077 && gcloud secrets versions access latest --secret=whadio-env > .env)
+   sudo useradd --create-home --shell /bin/bash --groups docker deploy
+   ```
+
+3. Clone the repository into `/opt/whadio` as `deploy`, and fetch the configuration. The VM's
+   Ubuntu image includes the Google Cloud CLI, which authenticates as `whadio-vm` for every user:
+
+   ```bash
+   sudo install -d -o deploy -g deploy /opt/whadio
+   sudo -iu deploy git clone https://github.com/ukma-fin-ssdm-2026/Whadio.git /opt/whadio
+   sudo -iu deploy sh -c 'cd /opt/whadio && umask 077 && gcloud secrets versions access latest --secret=whadio-env > .env'
    ```
 
 ### 7. TLS certificate
 
 `certbot --standalone` answers Let's Encrypt on port 80, so nothing else may hold that port. If the
-stack is already running, stop its nginx first (`sudo docker compose stop nginx`). Then, in
-`~/Whadio`:
+stack is already running, stop its nginx first
+(`sudo -iu deploy sh -c 'cd /opt/whadio && docker compose stop nginx'`). Then:
 
 ```bash
 sudo certbot certonly --standalone -d app.whadio.com
-mkdir -p certs
-sudo install -m 644 /etc/letsencrypt/live/app.whadio.com/fullchain.pem certs/fullchain.pem
-sudo install -m 600 -o 101 -g 101 /etc/letsencrypt/live/app.whadio.com/privkey.pem certs/privkey.pem
+sudo install -d -o deploy -g deploy /opt/whadio/certs
+sudo install -m 644 /etc/letsencrypt/live/app.whadio.com/fullchain.pem /opt/whadio/certs/fullchain.pem
+sudo install -m 600 -o 101 -g 101 /etc/letsencrypt/live/app.whadio.com/privkey.pem /opt/whadio/certs/privkey.pem
 ```
 
 The nginx image runs as uid 101, which must own the private key.
 
-Install the renewal hooks once the stack runs from `/opt/whadio` (step 9);
-[Renewing the certificate](#renewing-the-certificate) explains them.
+Install the renewal hooks now; [Renewing the certificate](#renewing-the-certificate) explains
+them.
 
 ### 8. Start the stack and create the first administrator
 
+Run the rest of this step as `deploy`:
+
 ```bash
-cd ~/Whadio
-sudo docker compose config --quiet
-sudo docker compose up --detach --build --wait
-sudo docker compose ps
+sudo -iu deploy
+```
+
+```bash
+cd /opt/whadio && docker compose config --quiet && docker compose up --detach --build --wait && docker compose ps
 ```
 
 The first build downloads the Python dependencies, and the first transcription downloads the
@@ -213,11 +224,11 @@ models. Open <https://app.whadio.com/health>, then create the first account and 
 administrator:
 
 ```bash
-sudo docker compose exec web whadio links registration --email ADDRESS
+docker compose exec web whadio links registration --email ADDRESS
 ```
 
 ```bash
-sudo docker compose exec web whadio admin grant --email ADDRESS
+docker compose exec web whadio admin grant --email ADDRESS
 ```
 
 Hand the registration link to its owner privately, and run the second command after they complete
@@ -225,8 +236,8 @@ it.
 
 ### 9. Automatic deploys
 
-Set up [automatic deploys](automatic-deploys.md). Their first deploy moves the stack to
-`/opt/whadio`, where the rest of this guide runs it, and their last step removes `~/Whadio`.
+Set up [automatic deploys](automatic-deploys.md). Their first deploy replaces the images that
+step 8 built with the ones CI publishes for each commit of `main`.
 
 ## Operating the instance
 
