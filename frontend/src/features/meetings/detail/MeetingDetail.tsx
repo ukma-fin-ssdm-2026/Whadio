@@ -12,6 +12,7 @@ import {
   useRefreshNotesWhenSettled,
 } from "../api/meetings";
 import { isInProgress, type Meeting, type MeetingTab } from "../model";
+import type { Correction } from "./corrections";
 import { NotesPanel } from "./NotesPanel";
 import { RecordingPlayer } from "./RecordingPlayer";
 import type { PresetFieldProps } from "./RegenerateNotesDialog";
@@ -35,6 +36,8 @@ interface MeetingDetailProps {
   renderPresetField: (field: PresetFieldProps) => ReactNode;
   actions?: ReactNode;
   namePrompt?: ReactNode;
+  glossaryPrompt?: ReactNode;
+  onTranscriptCorrected?: (found: Correction[]) => void;
 }
 
 export function MeetingDetail({
@@ -50,6 +53,8 @@ export function MeetingDetail({
   renderPresetField,
   actions,
   namePrompt,
+  glossaryPrompt,
+  onTranscriptCorrected,
 }: MeetingDetailProps) {
   const id = useId();
   const notesResult = useQuery(meetingQueries.notes(meeting));
@@ -93,6 +98,7 @@ export function MeetingDetail({
         }
       />
       {namePrompt}
+      {glossaryPrompt}
       <Tabs
         value={tab}
         onChange={(_, value) => onTab(value)}
@@ -153,6 +159,7 @@ export function MeetingDetail({
                 if (revisionId) onRevision(null);
               }}
               onUnsavedChange={onUnsavedChange}
+              onCorrected={onTranscriptCorrected}
             />
           </Box>
         )}

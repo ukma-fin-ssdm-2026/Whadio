@@ -15,18 +15,12 @@ import type { Schemas } from "@/shared/api/types";
 import { FormTextField } from "@/shared/ui/FormTextField";
 import { useNotify } from "@/shared/ui/NotifyProvider";
 import { type GlossaryTerm, useAddTerm, useUpdateTerm } from "../api/glossary";
-
-// Code points, as the server counts them; `length` would count UTF-16 units.
-const text = (max: number) =>
-  z
-    .string()
-    .trim()
-    .refine((value) => [...value].length <= max, `Use ${max} characters or fewer`);
+import { termText } from "./term-text";
 
 const termForm = z.object({
-  term: text(200).refine((value) => value.length > 0, "Enter the term"),
-  preferred_form: text(200),
-  description: text(2000),
+  term: termText().refine((value) => value.length > 0, "Enter the term"),
+  preferred_form: termText(),
+  description: termText(2000),
 });
 
 type TermValues = z.infer<typeof termForm>;

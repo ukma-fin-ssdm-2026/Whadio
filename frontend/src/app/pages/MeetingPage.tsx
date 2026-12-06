@@ -4,8 +4,10 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { sessionQueries } from "@/features/accounts/api/session";
 import { ExportMenu } from "@/features/export/components/ExportMenu";
+import { GlossarySuggestions } from "@/features/glossary/components/GlossarySuggestions";
 import { folderQueries } from "@/features/meetings/api/folders";
 import { isMeetingGone, meetingQueries } from "@/features/meetings/api/meetings";
+import { type Correction, mergeCorrections } from "@/features/meetings/detail/corrections";
 import { GeneratedNamePrompt } from "@/features/meetings/detail/GeneratedNamePrompt";
 import { MeetingActions } from "@/features/meetings/detail/MeetingActions";
 import { MeetingDetail } from "@/features/meetings/detail/MeetingDetail";
@@ -59,9 +61,14 @@ export function MeetingPage({
   }, [accessOpen, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   const [transcriptQuery, setTranscriptQuery] = useState("");
+  const [corrected, setCorrected] = useState<Correction[]>([]);
+  const addCorrected = (found: Correction[]) =>
+    setCorrected((waiting) => mergeCorrections(waiting, found));
   const link = `${meetingId}/${revisionId}`;
   const [shownLink, setShownLink] = useState(link);
   if (link !== shownLink) {
+    // Saving a correction shows the new revision of the same meeting; its suggestions stay.
+    if (!shownLink.startsWith(`${meetingId}/`)) setCorrected([]);
     setShownLink(link);
     setTranscriptQuery("");
   }
@@ -119,6 +126,17 @@ export function MeetingPage({
           namePrompt={
             user?.id === meeting.createdByUserId && (
               <GeneratedNamePrompt key={meeting.id} meeting={meeting} />
+            )
+          }
+          onTranscriptCorrected={addCorrected}
+          glossaryPrompt={
+            corrected.length > 0 && (
+              <GlossarySuggestions
+                workspaceId={meeting.workspaceId}
+                meetingId={meeting.id}
+                suggestions={corrected}
+                onRemaining={setCorrected}
+              />
             )
           }
         />
