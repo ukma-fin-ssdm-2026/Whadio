@@ -4,6 +4,32 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-06
+
+### Added
+
+- Implement password reset requests
+- Renew a pending registration or reset link with a new token
+- Mail account links from the outbox with a token made at send time
+- Queue password reset mail in the outbox
+- Request a registration link by email
+- Add the forgot-password form
+- Manage the workspace glossary from the web app ([#447](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/447))
+
+### Fixed
+
+- Start reset cooldown after queueing
+- Preserve reset response on transaction failures
+- Lock pending resets before reissuing
+- Keep the reset token out of the mail queue
+- Count the reset email cooldown from when the relay accepts the email
+- Keep a sent account-link email for the email window however short the retention
+- Refuse registration addresses with non-ASCII characters before the @
+- Apply the 20-minute email rule per address across registration and reset
+- Merge main and chain account mail after upload presets
+- Stabilize local database connections under load ([#419](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/419))
+- Retry instance lookups and simplify the reset form
+
 ## [0.23.0] - 2026-11-22
 
 ### Added
