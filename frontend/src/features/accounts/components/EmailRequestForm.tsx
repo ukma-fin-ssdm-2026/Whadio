@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { ApiError } from "@/shared/api/errors";
 import { FormTextField } from "@/shared/ui/FormTextField";
-import { requestPasswordReset } from "../api/account-links";
+import { requestPasswordReset, requestRegistration } from "../api/account-links";
 
 const requestSchema = z.object({
   email: z
@@ -16,23 +16,37 @@ const requestSchema = z.object({
     .refine((email) => /^[^@]+@.+$/.test(email), "Enter a valid email address"),
 });
 
-interface PasswordResetRequestFormProps {
+const KINDS = {
+  registration: {
+    request: requestRegistration,
+    intro: "Enter your email address to get a link that creates your account.",
+    submit: "Send registration link",
+    failure: "Could not request a registration link. Try again.",
+  },
+  reset: {
+    request: requestPasswordReset,
+    intro: "Enter your email address to request a reset link.",
+    submit: "Send reset link",
+    failure: "Could not request a reset link. Try again.",
+  },
+};
+
+interface EmailRequestFormProps {
+  kind: keyof typeof KINDS;
   onAccepted: (message: string) => void;
   onInviteOnly: () => void;
 }
 
-export function PasswordResetRequestForm({
-  onAccepted,
-  onInviteOnly,
-}: PasswordResetRequestFormProps) {
+export function EmailRequestForm({ kind, onAccepted, onInviteOnly }: EmailRequestFormProps) {
+  const { request, intro, submit, failure } = KINDS[kind];
   const { control, handleSubmit, setError, formState } = useForm({
     resolver: zodResolver(requestSchema),
     defaultValues: { email: "" },
   });
 
-  const send = handleSubmit(async (request) => {
+  const send = handleSubmit(async (body) => {
     try {
-      const { message } = await requestPasswordReset(request);
+      const { message } = await request(body);
       onAccepted(message);
     } catch (error) {
       if (error instanceof ApiError && error.code === "INVITE_ONLY_INSTANCE") {
@@ -46,15 +60,13 @@ export function PasswordResetRequestForm({
           return;
         }
       }
-      setError("root.server", { message: "Could not request a reset link. Try again." });
+      setError("root.server", { message: failure });
     }
   });
 
   return (
     <Box component="form" noValidate onSubmit={send} sx={{ display: "grid", gap: "1.1rem" }}>
-      <Typography color="textSecondary">
-        Enter your email address to request a reset link.
-      </Typography>
+      <Typography color="textSecondary">{intro}</Typography>
       <FormTextField
         control={control}
         name="email"
@@ -69,7 +81,7 @@ export function PasswordResetRequestForm({
         <Alert severity="error">{formState.errors.root.server.message}</Alert>
       )}
       <Button type="submit" variant="contained" disabled={formState.isSubmitting}>
-        {formState.isSubmitting ? "Sending..." : "Send reset link"}
+        {formState.isSubmitting ? "Sending..." : submit}
       </Button>
     </Box>
   );
