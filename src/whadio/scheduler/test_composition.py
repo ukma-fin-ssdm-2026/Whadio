@@ -9,7 +9,7 @@ from pydantic import HttpUrl
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from conftest import AsyncDatabase
+from conftest import AsyncDatabase, Mailpit
 
 from ..accounts.contracts import UserProfile
 from ..accounts.enums import InvitationRole, SessionKind, WorkspaceRole
@@ -31,21 +31,26 @@ from ..accounts.repositories import (
     InvitationRepository,
     RegistrationRepository,
     SessionRepository,
+    WorkspaceRepository,
 )
 from ..accounts.reset_repository import PasswordResetRepository
 from ..accounts.services import (
+    RegistrationDetails,
     RegistrationIssuer,
     RegistrationLink,
+    RegistrationService,
     RenewedRegistration,
 )
 from ..accounts.tokens import generated_token_hash
 from ..meetings.models import Meeting
+from ..meetings.repositories import MeetingRepository
+from ..meetings.services import WorkspaceContent
 from ..notifications.fakes import InMemoryNotificationOutbox, RecordingMailSender
 from ..notifications.models import NotificationOutbox
 from ..notifications.repositories import NotificationOutboxRepository
 from ..notifications.services import AccountLinkMail, NotificationDrainer, Recipient
 from ..notifications.settings import NotificationSettings, OutboxSettings, SmtpSettings
-from ..notifications.smtp import OutgoingMail
+from ..notifications.smtp import IMailSender, OutgoingMail, SmtpMailSender
 from ..notifications.templates import (
     AccountLinkNotice,
     AppLinks,
@@ -502,9 +507,12 @@ def test_job_recovery_returns_a_lost_job_to_the_queue_in_its_own_transaction(
     assert found == (JobStatus.QUEUED, None)
 
 
-async def mailed_link(
-    session: AsyncSession, recipient_id: UUID | None, notice: AccountLinkNotice
-) -> OutgoingMail:
+async def drain_link(
+    session: AsyncSession,
+    recipient_id: UUID | None,
+    notice: AccountLinkNotice,
+    sender: IMailSender,
+) -> None:
     # The test database may hold unsent notices; the rollback restores them.
     await session.execute(
         update(NotificationOutbox)
@@ -512,7 +520,6 @@ async def mailed_link(
         .values(sent_at=DEADLINE)
     )
     await NotificationOutboxRepository(session).reserve(recipient_id, f"test:{uuid4()}", notice)
-    sender = RecordingMailSender(timedelta(minutes=1))
     drainer = NotificationDrainer(
         DeliveryTransactions(SavepointTransactions(session), PUBLIC_URL),
         sender,
@@ -520,11 +527,18 @@ async def mailed_link(
         OutboxSettings(),
     )
     await drainer.drain()
+
+
+async def mailed_link(
+    session: AsyncSession, recipient_id: UUID | None, notice: AccountLinkNotice
+) -> OutgoingMail:
+    sender = RecordingMailSender(timedelta(minutes=1))
+    await drain_link(session, recipient_id, notice, sender)
     return sender.sent[0]
 
 
-def mailed_token(mail: OutgoingMail) -> str:
-    return mail.body.split("#token=")[1].split()[0]
+def mailed_token(body: str) -> str:
+    return body.split("#token=")[1].split(maxsplit=1)[0]
 
 
 @pytest.mark.slow
@@ -551,11 +565,64 @@ def test_mailed_registration_link_carries_the_only_valid_token(
         return (
             mail.recipient == email
             and pending is not None
-            and pending.token_hash == generated_token_hash(mailed_token(mail))
+            and pending.token_hash == generated_token_hash(mailed_token(mail.body))
         )
 
     # Assert
     assert async_database.run(scenario)
+
+
+@pytest.mark.slow
+def test_registration_link_sent_through_mailpit_creates_the_account(
+    async_database: AsyncDatabase,
+) -> None:
+    # Arrange
+    email = f"{uuid4()}@example.com"
+    mailpit = Mailpit()
+    relay = SmtpMailSender(
+        SmtpSettings(
+            host="127.0.0.1",
+            port=mailpit.mailpit_smtp_port,
+            starttls=False,
+            from_address="whadio@localhost",
+        )
+    )
+
+    async def scenario(session: AsyncSession) -> str | None:
+        now = datetime.now(UTC)
+        issued = await RegistrationIssuer(
+            RegistrationRepository(session), SessionRepository(session)
+        ).issue(email, now)
+        notice = RegistrationLinkNotice(
+            registration_id=issued.registration_id,
+            issued_at=now,
+            expires_at=now + timedelta(hours=24),
+            address_key=address_key(email),
+        )
+        registrations = RegistrationService(
+            RegistrationRepository(session),
+            SessionRepository(session),
+            Argon2PasswordHasher(),
+            WorkspaceContent(MeetingRepository(session)),
+            WorkspaceRepository(session),
+        )
+        # Act
+        await drain_link(session, None, notice, relay)
+        received = mailpit.wait_for(lambda message: [to.address for to in message.to] == [email])
+        if received is None:
+            return None
+        signed_in = await registrations.complete(
+            issued.registration_id,
+            mailed_token(mailpit.text(received)),
+            RegistrationDetails(
+                name="Mailpit Test", password=f"A1{uuid4().hex}", accept_terms=True
+            ),
+            now,
+        )
+        return signed_in.user.email
+
+    # Assert
+    assert async_database.run(scenario) == email
 
 
 @pytest.mark.slow
@@ -578,7 +645,7 @@ def test_mailed_reset_link_completes_the_reset(async_database: AsyncDatabase) ->
         )
         # Act
         mail = await mailed_link(session, user.user_id, notice)
-        await resets.complete(issued.reset_id, mailed_token(mail), password, now)
+        await resets.complete(issued.reset_id, mailed_token(mail.body), password, now)
         return await session.get(PasswordReset, issued.reset_id) is None
 
     # Assert
