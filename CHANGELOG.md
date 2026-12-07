@@ -4,6 +4,12 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.26.0] - 2026-12-07
+
+### Added
+
+- Filter the meeting library by date range ([#431](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/431))
+
 ## [0.25.0] - 2026-12-07
 
 ### Added
