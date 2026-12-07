@@ -1,4 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
+import { delay } from "msw";
 import { expect, test, vi } from "vitest";
 import { errorBody, meetingRead } from "@/shared/testing/fixtures";
 import { renderWithProviders } from "@/shared/testing/render";
@@ -76,6 +77,26 @@ test("a finished upload closes the dialog", async () => {
 
   // Assert
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+test("an in-flight upload shows progress feedback", async () => {
+  // Arrange
+  server.use(
+    http.post("/api/v1/workspaces/{workspace_id}/meetings", async ({ response }) => {
+      await delay(100);
+      return response(201).json(meetingRead({ id: "created" }));
+    }),
+  );
+  const { user } = await openDialog();
+  const input = document.querySelector("input[type=file]");
+  if (!(input instanceof HTMLInputElement)) throw new Error("The dialog has no file input.");
+  await user.upload(input, RECORDING);
+
+  // Act
+  await user.click(screen.getByRole("button", { name: "Queue processing" }));
+
+  // Assert
+  expect(await screen.findByRole("progressbar", { name: "Upload progress" })).toBeInTheDocument();
 });
 
 test("a refused upload shows the server's message", async () => {

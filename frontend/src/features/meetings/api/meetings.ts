@@ -5,8 +5,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
-import { apiClient } from "@/shared/api/client";
-import { ApiError } from "@/shared/api/errors";
+import { z } from "zod";
+import { API_ORIGIN, apiClient } from "@/shared/api/client";
+import { ApiError, NETWORK_ERROR, UNEXPECTED_RESPONSE } from "@/shared/api/errors";
 import type {
   MeetingUpdate,
   NotesRegeneration,
@@ -222,18 +223,81 @@ interface RecordingUpload {
   file: File;
   name: string;
   preset?: Preset;
+  onProgress?: (percent: number | null) => void;
+  onUploadComplete?: () => void;
+}
+
+const uploadedMeeting = z.object({ id: z.string() });
+
+export function buildRecordingUploadForm(file: File, name: string, preset?: Preset): FormData {
+  const form = new FormData();
+  form.append("file", file);
+  if (name.trim()) form.append("name", name.trim());
+  if (preset) form.append("preset", preset);
+  return form;
+}
+
+function sendRecording(
+  workspaceId: string,
+  { file, name, preset, onProgress, onUploadComplete }: RecordingUpload,
+) {
+  return new Promise<{ id: string }>((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const form = buildRecordingUploadForm(file, name, preset);
+
+    request.open(
+      "POST",
+      `${API_ORIGIN || window.location.origin}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/meetings`,
+    );
+    request.withCredentials = true;
+    request.responseType = "json";
+    request.upload.addEventListener("progress", (event) => {
+      onProgress?.(event.lengthComputable ? Math.round((event.loaded / event.total) * 100) : null);
+    });
+    request.upload.addEventListener("load", () => onUploadComplete?.());
+    request.addEventListener("error", () => {
+      reject(
+        new ApiError({
+          status: 0,
+          code: NETWORK_ERROR,
+          message: "Could not reach the server. Check your connection and try again.",
+        }),
+      );
+    });
+    request.addEventListener("load", () => {
+      const body: unknown = request.response;
+      const response = new Response(JSON.stringify(body), {
+        status: request.status,
+        statusText: request.statusText,
+        headers: {
+          "Content-Type": request.getResponseHeader("Content-Type") ?? "application/json",
+        },
+      });
+      if (!response.ok) {
+        reject(ApiError.from(response, body));
+        return;
+      }
+      const parsed = uploadedMeeting.safeParse(body);
+      if (!parsed.success) {
+        reject(
+          new ApiError({
+            status: response.status,
+            code: UNEXPECTED_RESPONSE,
+            message: "The server returned an unexpected response.",
+          }),
+        );
+        return;
+      }
+      resolve(parsed.data);
+    });
+    request.send(form);
+  });
 }
 
 export function useUploadMeeting(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, name, preset }: RecordingUpload) =>
-      unwrap(
-        apiClient.POST("/api/v1/workspaces/{workspace_id}/meetings", {
-          params: { path: { workspace_id: workspaceId } },
-          body: { file, name: name.trim() || undefined, preset },
-        }),
-      ),
+    mutationFn: (upload: RecordingUpload) => sendRecording(workspaceId, upload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: workspaceListsKey(workspaceId) });
     },

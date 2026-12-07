@@ -7,6 +7,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  LinearProgress,
   Stack,
   TextField,
   Typography,
@@ -30,20 +31,36 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
   const [preset, setPreset] = useState<Preset | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileMissing, setFileMissing] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadSent, setUploadSent] = useState(false);
   const upload = useUploadMeeting(workspaceId);
   const error = fileMissing ? "Select an audio or video file." : upload.error?.message;
 
   const submit = () => {
     setFileMissing(!file);
     if (!file) return;
+    setUploadProgress(0);
+    setUploadSent(false);
     upload.mutate(
-      { file, name, preset: preset ?? undefined },
+      {
+        file,
+        name,
+        preset: preset ?? undefined,
+        onProgress: setUploadProgress,
+        onUploadComplete: () => setUploadSent(true),
+      },
       {
         onSuccess: (meeting) => {
           setOpen(false);
           setName("");
           setFile(null);
+          setUploadProgress(null);
+          setUploadSent(false);
           onUploaded(meeting.id);
+        },
+        onError: () => {
+          setUploadProgress(null);
+          setUploadSent(false);
         },
       },
     );
@@ -87,7 +104,12 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
         </Button>
       </Stack>
 
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
+      <Dialog
+        open={open}
+        onClose={() => !upload.isPending && setOpen(false)}
+        fullWidth
+        maxWidth="xs"
+      >
         <DialogTitle>Upload recording</DialogTitle>
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 0.5 }}>
@@ -118,10 +140,28 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
                 {error}
               </Typography>
             )}
+            {upload.isPending && (
+              <Stack sx={{ gap: 0.75 }} aria-live="polite">
+                <Typography variant="body2">
+                  {uploadSent
+                    ? "Upload sent; waiting for the server..."
+                    : uploadProgress === null
+                      ? "Uploading recording..."
+                      : `Uploading recording: ${uploadProgress}%`}
+                </Typography>
+                <LinearProgress
+                  aria-label="Upload progress"
+                  variant={uploadProgress === null || uploadSent ? "indeterminate" : "determinate"}
+                  value={uploadProgress ?? undefined}
+                />
+              </Stack>
+            )}
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>Cancel</Button>
+          <Button disabled={upload.isPending} onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
           <Button variant="contained" disabled={upload.isPending} onClick={submit}>
             {upload.isPending ? "Uploading..." : "Queue processing"}
           </Button>
