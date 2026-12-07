@@ -51,6 +51,19 @@ test("symbols that belong to a corrected term are kept", () => {
   ]);
 });
 
+test("closing punctuation inside a long corrected term is kept, in linear time", {
+  timeout: 1_000,
+}, () => {
+  // Arrange
+  const term = `Ollama${")".repeat(200_000)}x`;
+
+  // Act
+  const found = correct(["two", `${term} runs on the github runner`]);
+
+  // Assert
+  expect(found).toEqual([{ segmentId: "two", heard: "Olama", corrected: term }]);
+});
+
 test("a change of case is a correction", () => {
   // Act
   const found = correct(["two", "Olama runs on the GitHub runner"]);
