@@ -286,6 +286,21 @@ test("notes explain when no context meetings were used", async () => {
   expect(await screen.findByText("Based on this meeting only.")).toBeInTheDocument();
 });
 
+test("notes use singular wording for one context meeting", async () => {
+  // Arrange
+  serveContent([
+    noteRead({
+      context_meetings: [{ meeting_id: "context-one", name: "Planning" }],
+    }),
+  ]);
+
+  // Act
+  renderDetailWithRouter();
+
+  // Assert
+  expect(await screen.findByText("Also based on 1 other meeting")).toBeInTheDocument();
+});
+
 test("notes render as Markdown, without their markup characters", async () => {
   // Arrange
   serveContent();
@@ -710,7 +725,7 @@ test("choosing an earlier version shows only that version's context", async () =
     "href",
     "/meetings/earlier-context",
   );
-  expect(screen.queryByRole("link", { name: "Weekly sync · deleted" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Weekly sync · deleted")).not.toBeInTheDocument();
 });
 
 test("an earlier version is one action away from the current notes", async () => {

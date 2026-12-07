@@ -22,7 +22,7 @@ import { NoteVersionsMenu } from "./NoteVersionsMenu";
 import { type PresetFieldProps, RegenerateNotesDialog } from "./RegenerateNotesDialog";
 
 function ContextMeetingAnchor(props: ChipProps<"a">) {
-  return <Chip component="a" variant="outlined" size="small" {...props} />;
+  return <Chip component="a" variant="outlined" size="small" color="primary" {...props} />;
 }
 
 const ContextMeetingLink = createLink(ContextMeetingAnchor);
@@ -150,14 +150,8 @@ export function NotesPanel({
   canRegenerate,
   renderPresetField,
 }: NotesPanelProps) {
-  const [selectedVersion, setSelectedVersion] = useState<{
-    meetingId: string;
-    notes: NoteRead;
-  } | null>(null);
+  const [shownVersion, setShownVersion] = useState<NoteRead | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const shownVersion = selectedVersion?.meetingId === meeting.id ? selectedVersion.notes : null;
-  const showVersion = (version: NoteRead | null) =>
-    setSelectedVersion(version ? { meetingId: meeting.id, notes: version } : null);
   if (failed && !notes && meeting.state === "processed") return null;
   const shown = shownVersion ?? notes;
   return (
@@ -185,7 +179,7 @@ export function NotesPanel({
               <NoteVersionsMenu
                 meetingId={meeting.id}
                 shownId={shown?.id ?? null}
-                onShow={showVersion}
+                onShow={setShownVersion}
               />
             )}
           </Stack>
@@ -195,7 +189,7 @@ export function NotesPanel({
             severity="info"
             role="status"
             action={
-              <Button color="inherit" size="small" onClick={() => showVersion(null)}>
+              <Button color="inherit" size="small" onClick={() => setShownVersion(null)}>
                 View current notes
               </Button>
             }
@@ -217,7 +211,7 @@ export function NotesPanel({
                   Also based on {shown.context_meetings.length} other{" "}
                   {shown.context_meetings.length === 1 ? "meeting" : "meetings"}
                 </Typography>
-                <ContextMeetingChips key={shown.id} meetings={shown.context_meetings} />
+                <ContextMeetingChips meetings={shown.context_meetings} />
               </>
             )}
           </Stack>
