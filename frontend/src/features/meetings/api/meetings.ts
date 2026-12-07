@@ -19,6 +19,9 @@ import { expectNoContent, unwrap } from "@/shared/api/unwrap";
 import type { RecordedRange } from "../dateRange";
 import { isInProgress, type Meeting, mapMeeting } from "../model";
 import { detailKey, foldersKey, workspaceListsKey } from "./keys";
+import { buildRecordingUploadForm } from "./upload";
+
+export { buildRecordingUploadForm } from "./upload";
 
 export const MEETINGS_PER_PAGE = 100;
 export const POLL_INTERVAL_MS = 10_000;
@@ -228,14 +231,6 @@ interface RecordingUpload {
 }
 
 const uploadedMeeting = z.object({ id: z.string() });
-
-export function buildRecordingUploadForm(file: File, name: string, preset?: Preset): FormData {
-  const form = new FormData();
-  form.append("file", file);
-  if (name.trim()) form.append("name", name.trim());
-  if (preset) form.append("preset", preset);
-  return form;
-}
 
 function sendRecording(
   workspaceId: string,
