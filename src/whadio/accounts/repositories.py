@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select, text
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -705,9 +705,13 @@ class IRegistrationRepository(Protocol):
 
     async def pending(self, registration_id: UUID, /) -> PendingRegistration | None: ...
 
+    async def pending_for(self, email: str, /) -> PendingRegistration | None: ...
+
     async def issue(
         self, email: str, token_hash: str, now: datetime, expires_at: datetime, /
     ) -> UUID: ...
+
+    async def replace_token(self, registration_id: UUID, token_hash: str, /) -> None: ...
 
     async def create_account(
         self, email: str, name: str, password_hash: str, now: datetime, /
@@ -734,12 +738,15 @@ class RegistrationRepository:
             .execution_options(populate_existing=True)
         )
 
-    async def issue(self, email: str, token_hash: str, now: datetime, expires_at: datetime) -> UUID:
-        pending = await self._session.scalar(
+    async def pending_for(self, email: str) -> PendingRegistration | None:
+        return await self._session.scalar(
             select(PendingRegistration).where(
                 func.lower(PendingRegistration.email) == email.lower()
             )
         )
+
+    async def issue(self, email: str, token_hash: str, now: datetime, expires_at: datetime) -> UUID:
+        pending = await self.pending_for(email)
         if pending is None:
             pending = PendingRegistration(email=email)
             self._session.add(pending)
@@ -748,6 +755,13 @@ class RegistrationRepository:
         pending.expires_at = expires_at
         await self._session.flush()
         return pending.pending_registration_id
+
+    async def replace_token(self, registration_id: UUID, token_hash: str) -> None:
+        await self._session.execute(
+            update(PendingRegistration)
+            .where(PendingRegistration.pending_registration_id == registration_id)
+            .values(token_hash=token_hash)
+        )
 
     async def create_account(
         self, email: str, name: str, password_hash: str, now: datetime

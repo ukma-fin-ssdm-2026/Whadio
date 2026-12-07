@@ -1,6 +1,6 @@
 [project]
 name = "whadio"
-version = "0.23.0"
+version = "0.26.0"
 description = "Whadio backend: meeting recording, transcription and notes"
 readme = "README.md"
 requires-python = ">=3.13,<3.15"
@@ -47,7 +47,7 @@ asr = [
     "lingua-language-detector>=2.2",
     "numpy>=2.5",
     "onnx-asr[hub]>=0.12",
-    "pyannote-audio==4.0.7",
+    "pyannote-audio==4.1.1",
 ]
 
 [build-system]
@@ -130,6 +130,7 @@ ignore = [
 "src/whadio/cli.py" = ["PLC0415"]                 # each command imports its own runtime
 "src/whadio/workers/asr/slot.py" = ["PLC0415"]    # model libraries load only in the slot's child
 ".github/scripts/*.py" = ["INP001", "S310", "S314"] # standalone CI scripts: S314 reads our own pytest XML, S310 calls fixed https APIs
+"infra/deploy/*.py" = ["INP001", "S603"]           # runs the deploy script, our own file, against stubbed commands
 
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "typing.Any".msg = "Any is banned: type the value, or validate it at the boundary"
@@ -291,7 +292,7 @@ allowed_importers = ["whadio.cli"]
 [tool.pytest]
 minversion = "9.0"
 strict = true
-testpaths = ["src", ".github/scripts"]
+testpaths = ["src", ".github/scripts", "infra/deploy"]
 addopts = ["--import-mode=importlib"]
 markers = [
     "slow: needs models or running services, or takes over half a second; left out of the push hook",

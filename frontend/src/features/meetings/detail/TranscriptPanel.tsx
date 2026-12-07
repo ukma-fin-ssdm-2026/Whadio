@@ -3,6 +3,7 @@ import { Button, Card, Chip, Stack, TextField, Typography } from "@mui/material"
 import { useState } from "react";
 import type { TranscriptRead } from "@/shared/api/types";
 import { isInProgress, type Meeting } from "../model";
+import type { Correction } from "./corrections";
 import { SegmentRow } from "./SegmentRow";
 import { matchingSegments, NO_MATCH } from "./segments";
 import { TranscriptEditor } from "./TranscriptEditor";
@@ -18,6 +19,7 @@ interface TranscriptPanelProps {
   onRevision: (revisionId: string | null) => void;
   onShowCurrent: () => void;
   onUnsavedChange: (unsaved: boolean) => void;
+  onCorrected?: (found: Correction[]) => void;
 }
 
 function emptyMessage(transcript: TranscriptRead | null, missing: boolean, failed: boolean) {
@@ -37,6 +39,7 @@ export function TranscriptPanel({
   onRevision,
   onShowCurrent,
   onUnsavedChange,
+  onCorrected,
 }: TranscriptPanelProps) {
   const editable = transcript?.revision.is_current === true && !isInProgress(meeting.state);
   const [editedBase, setEditedBase] = useState<TranscriptRead | null>(null);
@@ -89,6 +92,7 @@ export function TranscriptPanel({
             onClose={() => setEditedBase(null)}
             onShowCurrent={onShowCurrent}
             onUnsavedChange={onUnsavedChange}
+            onCorrected={onCorrected}
           />
         ) : (
           <Stack sx={{ gap: 1.5 }}>

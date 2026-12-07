@@ -3,7 +3,7 @@
   "info": {
     "title": "Whadio API",
     "description": "Whadio records Google Meet calls from the browser, transcribes them with speaker labels and\nwrites notes, inside workspaces with roles, restrictions and sharing.\n\nSign-in, workspaces, meeting content, folders, glossary, revisions, restrictions and shares are\nstored in PostgreSQL. Requests need a stored, unexpired session; MCP needs a stored personal key.\nAn upload is stored in object storage and queued for transcription and notes, which the workers\nrun.\n\nRegenerating notes, like an upload, returns `503 INTEGRATION_UNAVAILABLE` on a server without a\nbroker or object storage. A share access request reserves an email to the\nshare's creator with the request; the scheduler sends it when an SMTP relay is configured. The API\ncontract is in `docs/api/api-design.md`.\n\n## Conventions\n- **Errors:** every 4xx and 5xx body is `{\"error\": {\"code\", \"message\", \"details\",\n  \"request_id\"}}`. Branch on `code`; `request_id` equals the `X-Request-ID` response header.\n- **Lists:** `limit` (1-100, default 20) and `cursor`; responses are\n  `{\"items\": [...], \"pagination\": {\"limit\", \"next_cursor\", \"has_more\"}}`.\n- **Visibility:** a resource the caller cannot see is `404`, never `403`, so its existence does\n  not leak. `403` means the caller can see it but their role does not allow the action.\n- **Time:** ISO 8601 with an offset; returned in UTC.",
-    "version": "0.23.0"
+    "version": "0.26.0"
   },
   "paths": {
     "/api/v1/invitations/{invitation_id}/preview": {
@@ -381,6 +381,79 @@
         "security": []
       }
     },
+    "/api/v1/registrations": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Request a registration link",
+        "description": "Public in verified mode. Returns a fixed confirmation for every valid email address. A new address can receive a single-use link valid for 24 hours, and an address with an account a sign-in reminder with a password-reset link instead. A repeat within 20 minutes of the last email changes nothing.",
+        "operationId": "request_registration_api_v1_registrations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Request accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`MALFORMED_REQUEST`: the body, or a JSON field in it, is not valid JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "INVITE_ONLY_INSTANCE: the operator runs the instance invite-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_ERROR`: a parameter or field is invalid; `details` names each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INTEGRATION_UNAVAILABLE: email delivery or the database is unconfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/api/v1/registrations/{registration_id}/complete": {
       "post": {
         "tags": [
@@ -446,6 +519,79 @@
           },
           "422": {
             "description": "`VALIDATION_ERROR`: a parameter or field is invalid; `details` names each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/api/v1/password-resets": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Request a password-reset link",
+        "description": "Public in verified mode. Returns a fixed confirmation for every valid email address. A known address can receive a single-use link valid for one hour, with a 20-minute window between email requests.",
+        "operationId": "request_password_reset_api_v1_password_resets_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Request accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetAccepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`MALFORMED_REQUEST`: the body, or a JSON field in it, is not valid JSON",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "INVITE_ONLY_INSTANCE: the operator runs the instance invite-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`VALIDATION_ERROR`: a parameter or field is invalid; `details` names each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "INTEGRATION_UNAVAILABLE: reset delivery or the database is unconfigured",
             "content": {
               "application/json": {
                 "schema": {
@@ -7055,6 +7201,7 @@
           "ACCOUNT_EXISTS",
           "NO_NOTES",
           "INTEGRATION_UNAVAILABLE",
+          "INVITE_ONLY_INSTANCE",
           "TRANSCRIPT_EXISTS",
           "ALREADY_PROCESSED",
           "FOLDER_RECOVERY_CONFLICT",
@@ -8774,6 +8921,20 @@
         ],
         "title": "Page[WorkspaceSummary]"
       },
+      "PasswordResetAccepted": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Fixed confirmation for every accepted reset request"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "PasswordResetAccepted"
+      },
       "PasswordResetComplete": {
         "properties": {
           "token": {
@@ -8800,6 +8961,26 @@
           "password"
         ],
         "title": "PasswordResetComplete"
+      },
+      "PasswordResetRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "title": "Email",
+            "description": "Account email address",
+            "examples": [
+              "alice@whadio.dev"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "PasswordResetRequest"
       },
       "PlaybackLink": {
         "properties": {
@@ -8916,6 +9097,20 @@
         ],
         "title": "RegisteredRead"
       },
+      "RegistrationAccepted": {
+        "properties": {
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "Fixed confirmation for every accepted registration request"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "RegistrationAccepted"
+      },
       "RegistrationComplete": {
         "properties": {
           "token": {
@@ -8964,6 +9159,26 @@
           "verified"
         ],
         "title": "RegistrationMode"
+      },
+      "RegistrationRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "title": "Email",
+            "description": "Email address to register; the part before the @ must be ASCII",
+            "examples": [
+              "alice@whadio.dev"
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "RegistrationRequest"
       },
       "RequestInput": {
         "properties": {

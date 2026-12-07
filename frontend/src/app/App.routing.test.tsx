@@ -13,6 +13,7 @@ import {
   meetingSummary,
   memberRead,
   page,
+  termRead,
   workspaceRead,
   workspaceSummary,
 } from "@/shared/testing/fixtures";
@@ -616,6 +617,7 @@ describe("the not-found page", () => {
     "/workspaces/not-mine",
     "/workspaces/not-mine/settings",
     "/workspaces/not-mine/members",
+    "/workspaces/not-mine/glossary",
   ])("answers %s, a workspace the user is not in", async (path) => {
     // Act
     open(path);
@@ -693,6 +695,8 @@ describe("a workspace page", () => {
     ["Workspace settings", "/workspaces/workspace/settings", "true"],
     ["Workspace members", "/workspaces/workspace", "false"],
     ["Workspace members", "/workspaces/workspace/members", "true"],
+    ["Workspace glossary", "/workspaces/workspace", "false"],
+    ["Workspace glossary", "/workspaces/workspace/glossary", "true"],
   ])("has the %s button at %s pressed: %s", async ([name, path, pressed]) => {
     // Act
     open(path ?? "");
@@ -704,6 +708,7 @@ describe("a workspace page", () => {
   const PAGE_BUTTONS = [
     ["Workspace settings", "/workspaces/workspace/settings"],
     ["Workspace members", "/workspaces/workspace/members"],
+    ["Workspace glossary", "/workspaces/workspace/glossary"],
   ] as const;
 
   test.for(PAGE_BUTTONS)("the %s button opens %s", async ([name, target]) => {
@@ -742,6 +747,39 @@ describe("a workspace page", () => {
 
     // Assert
     expect(screen.queryByRole("button", { name: "Workspace members" })).not.toBeInTheDocument();
+  });
+
+  test("a personal workspace has a glossary button", async () => {
+    // Arrange
+    open("/workspaces/workspace");
+    server.use(
+      http.get("/api/v1/workspaces", () =>
+        HttpResponse.json(page([workspaceSummary({ is_personal: true })])),
+      ),
+    );
+
+    // Act
+    await screen.findByRole("button", { name: "Workspace settings" });
+
+    // Assert
+    expect(screen.getByRole("button", { name: "Workspace glossary" })).toBeInTheDocument();
+  });
+
+  test("the glossary page links a term to the meeting it came from", async () => {
+    // Arrange
+    open("/workspaces/workspace/glossary");
+    server.use(
+      http.get("/api/v1/workspaces/workspace", () => HttpResponse.json(workspaceRead())),
+      http.get("/api/v1/workspaces/workspace/glossary-terms", () =>
+        HttpResponse.json(page([termRead({ source_meeting_id: "meeting" })])),
+      ),
+    );
+
+    // Act
+    const link = await screen.findByRole("link", { name: "Source meeting" });
+
+    // Assert
+    expect(link).toHaveAttribute("href", "/meetings/meeting");
   });
 
   test("the settings show an Owner no invitations", async () => {
@@ -1197,6 +1235,58 @@ describe.for(["/meetings", "/workspaces/workspace"])("the filters of %s", (path)
     expect(await screen.findByRole("combobox")).toHaveTextContent("All states");
   });
 
+  test.for(["From", "To"])("a malformed %s date in the link is left empty", async (label) => {
+    // Act
+    open(`${path}?${label.toLowerCase()}=garbage`);
+
+    // Assert
+    expect(await screen.findByLabelText(label)).toHaveValue("");
+  });
+
+  test("a deep link fills in the dates", async () => {
+    // Act
+    open(`${path}?from=2026-10-05&to=2026-10-31`);
+
+    // Assert
+    expect(await screen.findByLabelText("From")).toHaveValue("2026-10-05");
+    expect(screen.getByLabelText("To")).toHaveValue("2026-10-31");
+  });
+
+  test("a deep link asks the server for the range", async () => {
+    // Arrange
+    window.history.replaceState(null, "", `${path}?from=2026-10-05&to=2026-10-31`);
+    serveApi(true);
+    const ranges: (string | null)[][] = [];
+    server.use(
+      http.get("/api/v1/workspaces/workspace/meetings", ({ request }) => {
+        const { searchParams } = new URL(request.url);
+        ranges.push([searchParams.get("recorded_from"), searchParams.get("recorded_to")]);
+        return HttpResponse.json(page([meetingSummary({ name: "Lost call" })]));
+      }),
+    );
+
+    // Act
+    render(<App />);
+    await screen.findByText("Lost call");
+
+    // Assert
+    expect(ranges).toEqual([
+      [new Date(2026, 9, 5).toISOString(), new Date(2026, 10, 1).toISOString()],
+    ]);
+  });
+
+  test("choosing dates reaches the URL", async () => {
+    // Arrange
+    const { user } = open(path);
+
+    // Act
+    await user.type(await screen.findByLabelText("From"), "2026-10-05");
+    await user.type(screen.getByLabelText("To"), "2026-10-31");
+
+    // Assert
+    await waitFor(() => expect(currentPath()).toBe(`${path}?from=2026-10-05&to=2026-10-31`));
+  });
+
   test("typing reaches the URL once it settles", async () => {
     // Arrange
     const { user } = open(path);
@@ -1386,6 +1476,20 @@ describe("the folder of the workspace library", () => {
 
     // Assert
     expect(folders).toEqual(["folder"]);
+  });
+
+  test("clearing the filters drops the dates and keeps the folder", async () => {
+    // Arrange
+    const { user } = open("/workspaces/workspace?folder=folder&from=2026-10-05&to=2026-10-31");
+    server.use(
+      http.get("/api/v1/workspaces/workspace/meetings", () => HttpResponse.json(page([]))),
+    );
+
+    // Act
+    await user.click(await screen.findByRole("button", { name: "Clear filters" }));
+
+    // Assert
+    await waitFor(() => expect(currentPath()).toBe("/workspaces/workspace?folder=folder"));
   });
 
   test("a link to a folder that no longer exists drops it from the URL", async () => {
