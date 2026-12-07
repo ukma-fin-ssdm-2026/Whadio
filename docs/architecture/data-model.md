@@ -54,7 +54,7 @@ The model covers the data required for these key project functions:
 | `LLM_PROVIDER_CONFIG` | `provider_config_id` | Workspace notes-provider configuration, either built-in `Whadio` or an external BYOK provider. | `api_key_encrypted` is secret credential material when an external provider is used. |
 | `MCP_KEY` | `mcp_key_id` | Personal access key for MCP clients. | `key_hash` is sensitive authentication material. |
 | `PROCESSING_JOB` | `processing_job_id` | Tracks transcription and notes jobs for monitoring. Diarization is part of the transcription job. A notes job a member requested also keeps the preset and the requester of that regeneration. | Failure reasons can include sensitive operational or content-derived details. `requested_by_user_id` links a member to the regeneration they asked for. |
-| `NOTIFICATION_OUTBOX` | `notice_id` | A notification mail reserved in the transaction of the change it reports, waiting for the scheduler to send it. | `recipient_user_id` is personal data. `payload` holds metadata only: meeting and share IDs, meeting names, and for a share access request the requester's name and email, which are personal. `last_error` is sanitised and names no address. |
+| `NOTIFICATION_OUTBOX` | `notice_id` | A notification mail reserved in the transaction of the change it reports, waiting for the scheduler to send it. | `recipient_user_id` is personal data. `payload` holds metadata only: meeting and share IDs, meeting names, for a share access request the requester's name and email, which are personal, and for an account link a hash of the address it goes to. `last_error` is sanitised and names no address. |
 | `AUDIT_EVENT` | `audit_event_id` | Append-only record of who changed a meeting's content or access (`NFR-010`), kept after the meeting or workspace it refers to is deleted. | `actor_user_id` links a person to their actions. `subject_id` and `details` hold user IDs for membership, access-grant and share-request events. No content or names. |
 
 ## Relationships and Cardinality
@@ -113,8 +113,18 @@ The model covers the data required for these key project functions:
 - `PENDING_REGISTRATION` is unique by `email`, and none exists for an email that already has a `USER`. A registration request for an email that has a `USER` is handled as a password-reset request for that `USER`.
 - Completing a `PENDING_REGISTRATION` deletes it in the same transaction that creates the `USER`, its personal workspace and its default folder, which makes its link single-use.
 - `PASSWORD_RESET` is unique by `user_id`, and using the link deletes the row.
+- An emailed reset request reads the clock after locking the `USER` row, and a registration
+  request after locking the address. Either changes nothing while a registration, reset or
+  sign-in reminder email to the same address waits in `NOTIFICATION_OUTBOX` with a link that has
+  not expired, or within 20 minutes of the latest such email's `sent_at`, when the relay accepted
+  it. So the window carries over when a registration becomes an account. Operator-issued links
+  queue no email and leave this rule unchanged, as does using or deleting a pending link.
+- Reissuing a link locks the pending reset row before replacing it, so an expired-row cleanup
+  cannot remove the row between reading and updating it.
 - Visitors can request registrations and password resets only in `verified` mode; the operator issues them in either mode. Rows created before a mode switch keep working until they expire.
-- A repeated registration or password-reset request within 20 minutes of the existing row's `created_at` changes nothing, so it cannot invalidate a link already sent. A later one replaces `token_hash`, `created_at` and `expires_at`, so earlier links stop working.
+- Outside that window, a registration request replaces the pending token and its timestamps,
+  which invalidates any earlier link. For an address with an account, it is handled as a reset
+  request and follows the same rule.
 - At most one `INVITATION` per `(workspace_id, invited_email)` has `status = pending`. Inviting an address that already has a pending invitation in the workspace updates that invitation, keeping its `invitation_id`: it replaces `token_hash`, `role`, `invited_by_user_id`, `created_at` and `expires_at`, so earlier links stop working, and writes another `member_invited` event.
 - In `verified` mode, inviting an address is refused within a day of the `created_at` of its latest invitation to the workspace, whatever that invitation's status, so cancelling and inviting again sends no extra email. Invitation rows are kept until they expire, so the latest one is still there to compare with.
 - A `USER` invites at most 20 addresses a day, counted as the `INVITATION` rows whose `invited_by_user_id` is that user and whose `created_at` falls within the last 24 hours. A replaced invitation stays one row and counts once, for whoever replaced it last. That undercounts nothing the limit protects: in `verified` mode an invitation is replaced only after it has left the count, so every invitation email is counted, and in `invite-only` mode repeated replacements send no email and can create at most one account.
@@ -133,6 +143,8 @@ The model covers the data required for these key project functions:
   meeting. Remove the departing member's grants and membership in the same transaction.
 - The context set of a meeting's notes is drawn from the other meetings of its folder that have a
   transcript, whatever their `processing_state`.
+- The implementation-only `MEETING.initial_notes_template` stores an explicit upload preset for
+  the first notes. A null value defers to the workspace default.
 - A restricted meeting must not be used as cross-meeting context for another meeting's notes.
 - External shares are read-only, require a signed-in recipient, can be revoked, and must store only `token_hash`, never a raw share token.
 - An external share grants access only to its `recipient_user_id`. While it is null, opening the link only creates a `SHARE_ACCESS_REQUEST`; approving a request sets `recipient_user_id` to the requester.
@@ -185,9 +197,12 @@ The model covers the data required for these key project functions:
 - Recording files are deleted 90 days after the meeting, at the date stored in `recording_delete_after`; accessible members are warned 7 days beforehand. Transcripts and notes remain after `recording_deleted_at` is set.
 - LLM provider API keys and MCP keys must never be stored in plaintext.
 - `NOTIFICATION_OUTBOX.dedupe_key` is unique: reserving a notice whose key is already reserved changes nothing, so a retried use case mails once. Callers build the key from what makes the notice unique, such as the meeting and the recipient.
-- `NOTIFICATION_OUTBOX.payload` is a JSON object validated per `kind`; it holds metadata for the mail template, never transcript, note or recording content, and links are built when the mail is sent.
+- `NOTIFICATION_OUTBOX.payload` is a JSON object validated per `kind`; it holds metadata for the mail template, never transcript, note or recording content, and links are built when the mail is sent. Account-link payloads also hold `address_key`, the SHA-256 of the lowercased address, which the template ignores: it lets the 20-minute email rule find one address's emails without storing the address.
+- `NOTIFICATION_OUTBOX.recipient_user_id` is null exactly for a registration link, whose address has no account yet; the scheduler takes the address from the `PENDING_REGISTRATION` when it sends the mail.
+- A registration link, password-reset or sign-in reminder notice holds the link's ID and issue time, never its token. When the mail is sent, the scheduler gives the link a new token and stores only its hash, which invalidates earlier links for it. A notice whose link was used, issued again or expired is not sent.
+- Each send attempt makes its own token. If the relay accepted an attempt that the scheduler could not record as sent, the retried email works and the earlier email's link does not. This is accepted: an older emailed link that stops working fails safe, and the case needs a database failure right after the relay accepted the email.
 - The scheduler sends a notice when `sent_at` is null, `next_attempt_at` has passed and `attempts` is below the configured maximum. Each attempt increments `attempts` and moves `next_attempt_at` past the longest a send can take before the mail is sent; a failed delivery stores a sanitised `last_error` of at most 200 characters and moves `next_attempt_at` by a backoff that doubles up to a cap, and after the last attempt the notice is given up. Without an SMTP relay, notices are reserved and never sent.
-- The scheduler deletes notices sent longer ago than the outbox retention (7 days by default), and given-up notices reserved longer ago than it.
+- The scheduler deletes notices sent longer ago than the outbox retention (7 days by default), and given-up notices reserved longer ago than it. A registration link, password-reset or sign-in reminder notice stays at least 20 minutes after it was sent, however short the retention, because the per-address email rule reads it.
 - `AUDIT_EVENT` is append-only: the table is owned by the migration role, and the application's database role holds only `INSERT` and `SELECT` on it.
 - An `AUDIT_EVENT` is written in the same transaction as the change it records, by the module that performs the change.
 - `AUDIT_EVENT.workspace_id` and `AUDIT_EVENT.meeting_id` carry no foreign key: a cascading key would delete the events together with the workspace or meeting, and a restricting one would block the deletion.
@@ -255,3 +270,9 @@ These fields should drive the next threat-analysis step, especially for access c
 This document and the accompanying data model diagram were prepared and revised with the assistance of Codex (GPT-5.5) and Claude Code (Claude Opus 5.5) and discussed in the working session of 2026-09-26. Reviewed by the author and the team before committing.
 
 The audit rules for member role changes and removal (#184) were added with Claude Code and reviewed by the author.
+
+OpenAI Codex assisted with the #189 reset email cooldown documentation.
+
+The outbox-based email rules for #188 were written with Claude Code.
+
+OpenAI Codex documented the stored upload preset (#362).

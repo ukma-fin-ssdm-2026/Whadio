@@ -4,8 +4,8 @@ import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import { App } from "@/app/App";
 import { serveApi } from "@/app/testing";
-import { transcriptRead } from "@/shared/testing/fixtures";
-import { server } from "@/shared/testing/server";
+import { termRead, transcriptRead } from "@/shared/testing/fixtures";
+import { http as api, server } from "@/shared/testing/server";
 
 const SPOKEN = transcriptRead({
   segments: [
@@ -31,10 +31,22 @@ const currentPath = () => window.location.pathname + window.location.search;
 async function startEditing(path = "/meetings/meeting?tab=transcript") {
   window.history.replaceState(null, "", path);
   serveApi(true);
+  let current = SPOKEN;
   server.use(
-    http.get("/api/v1/meetings/meeting/transcript", () => HttpResponse.json(SPOKEN)),
-    http.post("/api/v1/meetings/meeting/transcript/revisions", () =>
-      HttpResponse.json(SAVED, { status: 201 }),
+    http.get("/api/v1/meetings/meeting/transcript", () => HttpResponse.json(current)),
+    api.post(
+      "/api/v1/meetings/{meeting_id}/transcript/revisions",
+      async ({ request, response }) => {
+        const { segments: changed = [] } = await request.json();
+        current = {
+          ...SAVED,
+          segments: current.segments.map((segment) => ({
+            ...segment,
+            text: changed.find(({ id }) => id === segment.id)?.text ?? segment.text,
+          })),
+        };
+        return response(201).json(current);
+      },
     ),
   );
   render(<App />);
@@ -55,6 +67,33 @@ async function saveCorrection(path?: string) {
   await user.click(screen.getByRole("button", { name: "Save" }));
   return user;
 }
+
+async function replaceText(user: UserEvent, text: string) {
+  await user.click(screen.getByRole("button", { name: /^Edit text at 00:00/ }));
+  const field = screen.getByLabelText("Text at 00:00");
+  await user.clear(field);
+  await user.type(field, text);
+  await user.tab();
+  await user.click(screen.getByRole("button", { name: "Save" }));
+}
+
+async function saveReplacement() {
+  const user = await startEditing();
+  await replaceText(user, "We ship Whadio on Friday");
+  return user;
+}
+
+async function saveTwice(first: string, second: string) {
+  const user = await startEditing();
+  await replaceText(user, first);
+  await screen.findByRole("group", { name: "Glossary suggestions" });
+  await user.click(await screen.findByRole("button", { name: "Edit transcript" }));
+  await replaceText(user, second);
+  await screen.findByText(second);
+  return user;
+}
+
+const glossarySuggestions = () => screen.queryByRole("group", { name: "Glossary suggestions" });
 
 test("the notes tab asks before unsaved changes are lost", async () => {
   // Arrange
@@ -179,4 +218,96 @@ test("closing the page without changes asks nothing", async () => {
 
   // Assert
   expect(closing.defaultPrevented).toBe(false);
+});
+
+test("a saved replacement is offered for the glossary", async () => {
+  // Act
+  await saveReplacement();
+
+  // Assert
+  expect(await screen.findByRole("group", { name: "Glossary suggestions" })).toHaveTextContent(
+    "You corrected 1 term.",
+  );
+});
+
+test("a saved correction that only adds words offers nothing for the glossary", async () => {
+  // Act
+  await saveCorrection();
+  await screen.findByRole("button", { name: "View original transcript" });
+
+  // Assert
+  expect(glossarySuggestions()).not.toBeInTheDocument();
+});
+
+test("Not now dismisses the glossary suggestions", async () => {
+  // Arrange
+  const user = await saveReplacement();
+
+  // Act
+  await user.click(await screen.findByRole("button", { name: "Not now" }));
+
+  // Assert
+  expect(glossarySuggestions()).not.toBeInTheDocument();
+});
+
+test("a reviewed replacement is added to the meeting's workspace with the meeting as its source", async () => {
+  // Arrange
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/workspaces/:workspaceId/glossary-terms", async ({ params, request }) => {
+      sent.push({ workspace: params.workspaceId, body: await request.json() });
+      return HttpResponse.json(termRead(), { status: 201 });
+    }),
+  );
+  const user = await saveReplacement();
+
+  // Act
+  await user.click(await screen.findByRole("button", { name: "Review" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add 1 term" }));
+
+  // Assert
+  await screen.findByText("Added 1 term to the glossary.");
+  expect(sent).toEqual([
+    {
+      workspace: "workspace",
+      body: {
+        term: "what audio",
+        preferred_form: "Whadio",
+        description: "",
+        source_meeting_id: "meeting",
+      },
+    },
+  ]);
+});
+
+test("a later save without corrections keeps the waiting suggestions", async () => {
+  // Act
+  await saveTwice("We ship Whadio on Friday", "We ship Whadio on Friday in full");
+
+  // Assert
+  await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 1 term."));
+});
+
+test("corrections from two saves are suggested together", async () => {
+  // Act
+  await saveTwice("We ship Whadio on Friday", "We ship Whadio on Monday");
+
+  // Assert
+  await waitFor(() => expect(glossarySuggestions()).toHaveTextContent("You corrected 2 terms."));
+});
+
+test("a second correction of the same words is suggested from the words first heard", async () => {
+  // Arrange
+  const user = await saveTwice("We ship Whadoi on Friday", "We ship Whadio on Friday");
+
+  // Act
+  await user.click(screen.getByRole("button", { name: "Review" }));
+
+  // Assert
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("textbox")
+      .map((field) => field.getAttribute("value")),
+  ).toEqual(["what audio", "Whadio"]);
 });
