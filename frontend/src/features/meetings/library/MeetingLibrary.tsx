@@ -66,8 +66,8 @@ interface DateFilterProps {
   helperText?: string;
 }
 
-// While a year is typed, Chrome reports it padded (`0002-11-06`) and then as an empty value
-// with `badInput` set, so only a four-digit year or a cleared field leaves the draft.
+// While a year is typed, Chrome reports it padded (`0002-11-06`), so only a four-digit year or
+// an empty value leaves the draft.
 function DateFilter({ label, day, onDay, error, helperText }: DateFilterProps) {
   const [draft, setDraft] = useState(day);
 
@@ -80,9 +80,9 @@ function DateFilter({ label, day, onDay, error, helperText }: DateFilterProps) {
       label={label}
       value={draft}
       onChange={(event) => {
-        const { value, validity } = event.target;
+        const { value } = event.target;
         setDraft(value);
-        if (value === "" ? !validity.badInput : !value.startsWith("0")) onDay(value);
+        if (!value.startsWith("0")) onDay(value);
       }}
       error={error}
       helperText={helperText}
