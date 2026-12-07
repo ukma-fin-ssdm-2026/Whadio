@@ -36,6 +36,13 @@ const STATE_OPTIONS: { value: StateFilter; label: string }[] = [
   { value: "failed", label: "Failed" },
 ];
 
+function meetingSummary(meeting: Meeting, folderName?: (folderId: string) => string | undefined) {
+  const details = [formatDate(meeting.date), meeting.source];
+  if (!isProcessing(meeting)) details.push(meeting.duration);
+  if (folderName) details.push(folderName(meeting.folderId) ?? "Unknown folder");
+  return details.join(" · ");
+}
+
 interface MeetingLibraryProps {
   title: string;
   meetings: Meeting[];
@@ -48,6 +55,7 @@ interface MeetingLibraryProps {
   onMeeting: (id: string) => void;
   selectedMeetingId: string;
   footer?: ReactNode;
+  folderName?: (folderId: string) => string | undefined;
 }
 
 export function MeetingLibrary({
@@ -62,6 +70,7 @@ export function MeetingLibrary({
   onMeeting,
   selectedMeetingId,
   footer,
+  folderName,
 }: MeetingLibraryProps) {
   const visible = meetings.filter((meeting) => matchesStateFilter(meeting, stateFilter));
   const filtered = query.trim() !== "" || stateFilter !== "all";
@@ -128,9 +137,7 @@ export function MeetingLibrary({
               >
                 <ListItemText
                   primary={meeting.title}
-                  secondary={`${formatDate(meeting.date)} · ${meeting.source}${
-                    isProcessing(meeting) ? "" : ` · ${meeting.duration}`
-                  }`}
+                  secondary={meetingSummary(meeting, folderName)}
                   slotProps={{ primary: { noWrap: true, variant: "subtitle1" } }}
                 />
                 <MeetingStateChip state={meeting.state} />
