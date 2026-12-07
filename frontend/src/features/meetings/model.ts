@@ -34,6 +34,7 @@ export interface Meeting {
   duration: string;
   source: "Google Meet" | "Upload";
   recordingAvailable: boolean;
+  hasUnnamedSpeakers: boolean;
   failureReason: string | null;
   isEdited: boolean;
 }
@@ -42,7 +43,11 @@ type MeetingFields = Schemas["MeetingSummary"] &
   Partial<
     Pick<
       Schemas["MeetingRead"],
-      "created_by_user_id" | "recording_available" | "failure_reason" | "is_edited"
+      | "created_by_user_id"
+      | "recording_available"
+      | "failure_reason"
+      | "is_edited"
+      | "has_unnamed_speakers"
     >
   >;
 
@@ -60,6 +65,7 @@ export function mapMeeting(item: MeetingFields): Meeting {
     duration: formatDuration(item.duration_seconds),
     source: item.source_type === "extension" ? "Google Meet" : "Upload",
     recordingAvailable: item.recording_available ?? false,
+    hasUnnamedSpeakers: item.has_unnamed_speakers ?? false,
     failureReason: item.failure_reason ?? null,
     isEdited: item.is_edited ?? false,
   };

@@ -2,6 +2,7 @@ from uuid import UUID
 
 from ...meetings.contracts import NoteVersion, QueuedNotes, TranscriptVersion
 from ...meetings.models import Meeting
+from ...meetings.services import MeetingListing
 from ...processing.enums import JobStatus, JobType
 from ..accounts.schemas import Preset, Provider
 from .schemas import (
@@ -22,7 +23,8 @@ from .schemas import (
 )
 
 
-def meeting_summary(meeting: Meeting, workspace_id: UUID) -> MeetingSummary:
+def meeting_summary(listing: MeetingListing, workspace_id: UUID) -> MeetingSummary:
+    meeting = listing.meeting
     return MeetingSummary(
         id=meeting.meeting_id,
         workspace_id=workspace_id,
@@ -36,10 +38,13 @@ def meeting_summary(meeting: Meeting, workspace_id: UUID) -> MeetingSummary:
         source_type=SourceType(meeting.source_type),
         duration_seconds=meeting.duration_seconds,
         access_mode=AccessMode(meeting.access_mode),
+        has_unnamed_speakers=listing.has_unnamed_speakers,
     )
 
 
-def meeting_read(meeting: Meeting, workspace_id: UUID, *, is_edited: bool) -> MeetingRead:
+def meeting_read(
+    meeting: Meeting, workspace_id: UUID, *, is_edited: bool, has_unnamed_speakers: bool
+) -> MeetingRead:
     return MeetingRead(
         id=meeting.meeting_id,
         workspace_id=workspace_id,
@@ -53,6 +58,7 @@ def meeting_read(meeting: Meeting, workspace_id: UUID, *, is_edited: bool) -> Me
         source_type=SourceType(meeting.source_type),
         duration_seconds=meeting.duration_seconds,
         access_mode=AccessMode(meeting.access_mode),
+        has_unnamed_speakers=has_unnamed_speakers,
         created_by_user_id=meeting.created_by_user_id,
         created_at=meeting.created_at,
         failure_reason=meeting.failure_reason,

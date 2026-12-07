@@ -5,10 +5,11 @@ interface PageHeaderProps {
   title: string;
   overline?: string;
   description?: string;
+  marker?: ReactNode;
   actions?: ReactNode;
 }
 
-export function PageHeader({ title, overline, description, actions }: PageHeaderProps) {
+export function PageHeader({ title, overline, description, marker, actions }: PageHeaderProps) {
   return (
     <Stack
       direction="row"
@@ -23,6 +24,7 @@ export function PageHeader({ title, overline, description, actions }: PageHeader
         <Typography variant="h1" sx={{ overflowWrap: "anywhere" }}>
           {title}
         </Typography>
+        {marker}
         {description && <Typography color="textSecondary">{description}</Typography>}
       </Box>
       {actions && (

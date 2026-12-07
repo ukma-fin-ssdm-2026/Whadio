@@ -1748,6 +1748,11 @@ export interface components {
             /** @description `restricted` meetings are visible only to the selected members */
             access_mode: components["schemas"]["AccessMode"];
             /**
+             * Has Unnamed Speakers
+             * @description Whether the current transcript revision still has placeholder speaker labels
+             */
+            has_unnamed_speakers: boolean;
+            /**
              * Created By User Id
              * Format: uuid
              * @description Member who recorded or uploaded it
@@ -1845,6 +1850,11 @@ export interface components {
             duration_seconds: number | null;
             /** @description `restricted` meetings are visible only to the selected members */
             access_mode: components["schemas"]["AccessMode"];
+            /**
+             * Has Unnamed Speakers
+             * @description Whether the current transcript revision still has placeholder speaker labels
+             */
+            has_unnamed_speakers: boolean;
         };
         /** MeetingUpdate */
         MeetingUpdate: {

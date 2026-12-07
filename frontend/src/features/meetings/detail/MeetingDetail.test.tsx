@@ -161,6 +161,15 @@ test("tab panel is labelled by the selected tab", () => {
   expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Transcript");
 });
 
+test("meeting with unnamed speakers is marked on its page", () => {
+  // Arrange
+  refuseTranscript();
+  renderDetail({ meeting: meeting({ has_unnamed_speakers: true }) });
+
+  // Assert
+  expect(screen.getByText("Unnamed speakers")).toBeInTheDocument();
+});
+
 test.for([
   ["recording", /^Recording$/],
   ["queued", /^Queued$/],

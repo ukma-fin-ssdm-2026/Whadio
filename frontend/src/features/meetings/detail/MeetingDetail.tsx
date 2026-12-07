@@ -86,6 +86,11 @@ export function MeetingDetail({
       {contentError && <ErrorBanner>{contentError.message}</ErrorBanner>}
       <PageHeader
         title={meeting.title}
+        marker={
+          (transcript?.has_unnamed_speakers ?? meeting.hasUnnamedSpeakers) && (
+            <Chip label="Unnamed speakers" size="small" variant="outlined" sx={{ mt: 0.75 }} />
+          )
+        }
         description={`${formatDate(meeting.date)} · ${meeting.source}`}
         actions={
           <>

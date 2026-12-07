@@ -88,7 +88,7 @@ async def list_meetings(
 ) -> Page[MeetingSummary]:
     matching = [
         meeting_summary(item, workspace_id)
-        for item in await service.list_meetings(
+        for item in await service.list_meeting_entries(
             user.id,
             meeting_filter(workspace_id, query),
         )
@@ -184,7 +184,7 @@ async def upload_recording(
         await processing.queue_transcription(meeting.meeting_id)
         response.headers["Location"] = f"/api/v1/meetings/{meeting.meeting_id}"
         await upload_guard.release(key)
-        return meeting_read(meeting, workspace_id, is_edited=False)
+        return meeting_read(meeting, workspace_id, is_edited=False, has_unnamed_speakers=False)
     except BaseException:
         await asyncio.shield(recordings.rollback())
         raise
@@ -243,9 +243,18 @@ async def get_meeting(meeting_id: MeetingId, user: BrowserUser, service: Meeting
         if error.code != Failure.NOT_TRANSCRIBED:
             raise
         is_edited = False
+        has_unnamed_speakers = False
     else:
         is_edited = version.is_edited
-    return meeting_read(target, workspace_id, is_edited=is_edited)
+        has_unnamed_speakers = any(
+            speaker.display_name.startswith("Speaker ") for speaker in version.speakers
+        )
+    return meeting_read(
+        target,
+        workspace_id,
+        is_edited=is_edited,
+        has_unnamed_speakers=has_unnamed_speakers,
+    )
 
 
 @router.patch(
