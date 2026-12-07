@@ -20,7 +20,40 @@ function fakeDatabase() {
   return { database, store };
 }
 
+function failingOpen(error) {
+  vi.stubGlobal("indexedDB", {
+    open: () => {
+      const request = { error };
+      queueMicrotask(() => request.onerror());
+      return request;
+    },
+  });
+}
+
 afterEach(() => vi.unstubAllGlobals());
+
+test("a failed open rejects with the error IndexedDB reports", async () => {
+  // Arrange
+  const failure = new DOMException("Quota exceeded", "QuotaExceededError");
+  failingOpen(failure);
+
+  // Act
+  const error = await recoveryStore.list().catch((reason) => reason);
+
+  // Assert
+  expect(error).toBe(failure);
+});
+
+test("a failed open that reports no error still rejects with an Error", async () => {
+  // Arrange
+  failingOpen(null);
+
+  // Act
+  const error = await recoveryStore.list().catch((reason) => reason);
+
+  // Assert
+  expect(error).toEqual(new Error("Recovery storage could not be opened."));
+});
 
 test("commits a recovery backup in a strict-durability transaction", async () => {
   // Arrange
