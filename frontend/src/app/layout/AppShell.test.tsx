@@ -1,21 +1,25 @@
+import { ThemeProvider } from "@mui/material/styles";
 import { render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { stubViewportWidth } from "../testing";
+import { theme } from "../theme";
 import { AppShell } from "./AppShell";
 
 function renderShell(width: number) {
   stubViewportWidth(width);
   render(
-    <AppShell
-      renderSidebar={(onNavigate) => (
-        <button type="button" onClick={onNavigate}>
-          Meetings
-        </button>
-      )}
-    >
-      Page content
-    </AppShell>,
+    <ThemeProvider theme={theme} defaultMode="light">
+      <AppShell
+        renderSidebar={(onNavigate) => (
+          <button type="button" onClick={onNavigate}>
+            Meetings
+          </button>
+        )}
+      >
+        Page content
+      </AppShell>
+    </ThemeProvider>,
   );
 }
 
@@ -88,4 +92,15 @@ test("renders the page inside the main landmark", () => {
 
   // Assert
   expect(screen.getByRole("main")).toHaveTextContent("Page content");
+});
+
+test("switches to dark mode when the theme control is pressed", async () => {
+  // Arrange
+  renderShell(1440);
+
+  // Act
+  await userEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+
+  // Assert
+  expect(await screen.findByRole("button", { name: "Switch to light theme" })).toBeVisible();
 });
