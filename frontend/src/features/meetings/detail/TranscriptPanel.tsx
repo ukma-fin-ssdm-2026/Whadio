@@ -11,6 +11,7 @@ import { TranscriptEditor } from "./TranscriptEditor";
 interface TranscriptPanelProps {
   meeting: Pick<Meeting, "id" | "state">;
   transcript: TranscriptRead | null;
+  pending?: boolean;
   missing: boolean;
   loading: boolean;
   failed: boolean;
@@ -31,6 +32,7 @@ function emptyMessage(transcript: TranscriptRead | null, missing: boolean, faile
 export function TranscriptPanel({
   meeting,
   transcript,
+  pending = false,
   missing,
   loading,
   failed,
@@ -70,7 +72,7 @@ export function TranscriptPanel({
                 Edit transcript
               </Button>
             )}
-            <Chip label={shown?.segments.length ?? 0} size="small" />
+            {!pending && <Chip label={shown?.segments.length ?? 0} size="small" />}
           </Stack>
         </Stack>
         {shown?.is_edited && !editedBase && (
@@ -78,12 +80,14 @@ export function TranscriptPanel({
             {showsOriginal ? "View current transcript" : "View original transcript"}
           </Button>
         )}
-        <TextField
-          size="small"
-          placeholder="Search transcript"
-          value={query}
-          onChange={(event) => onQuery(event.target.value)}
-        />
+        {!pending && (
+          <TextField
+            size="small"
+            placeholder="Search transcript"
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+          />
+        )}
         {editedBase ? (
           <TranscriptEditor
             meeting={meeting}

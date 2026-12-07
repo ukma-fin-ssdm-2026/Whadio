@@ -177,6 +177,16 @@ test("no transcript yet says so", () => {
   expect(screen.getByText("Transcript is not available yet.")).toBeInTheDocument();
 });
 
+test("a pending transcript hides search and the zero count", () => {
+  // Arrange
+  renderPanel({ transcript: null, pending: true });
+
+  // Assert
+  expect(screen.queryByPlaceholderText("Search transcript")).not.toBeInTheDocument();
+  expect(screen.queryByText("0")).not.toBeInTheDocument();
+  expect(screen.getByText("Transcript is not available yet.")).toBeInTheDocument();
+});
+
 test("a transcript that will never come says so", () => {
   // Act
   renderPanel({ transcript: null, missing: true });
