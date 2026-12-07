@@ -256,6 +256,20 @@ test("a cleared date is reported", () => {
   expect(onFrom).toHaveBeenCalledWith("");
 });
 
+test("a date cleared with the keyboard is reported", () => {
+  // Arrange
+  const onTo = vi.fn();
+  renderLibrary(meeting(), { to: "2026-11-04", onTo });
+  const field = screen.getByLabelText("To");
+  Object.defineProperty(field, "validity", { value: { badInput: true } });
+
+  // Act
+  fireEvent.change(field, { target: { value: "" } });
+
+  // Assert
+  expect(onTo).toHaveBeenCalledWith("");
+});
+
 test("a state filter keeps only meetings in that state", () => {
   // Arrange
   const meetings = [

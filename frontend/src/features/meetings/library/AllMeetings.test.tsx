@@ -168,8 +168,9 @@ test("an end before the start is refused and nothing is requested", async () => 
 test("an end before the start hides the loaded meetings", async () => {
   // Arrange
   serveWorkspaces();
-  const { user } = renderAll({ from: "2026-10-05", to: "" });
+  const { user } = renderAll();
   await screen.findByText("Alpha retro");
+  await user.type(screen.getByLabelText("From"), "2026-10-05");
 
   // Act
   await user.type(screen.getByLabelText("To"), "2026-10-04");
@@ -195,6 +196,25 @@ test("a range that matches nothing says so and clearing the filters brings the l
 
   // Assert
   expect(await screen.findAllByText("Alpha retro")).toHaveLength(2);
+});
+
+test("clearing the filters empties both date fields", async () => {
+  // Arrange
+  server.use(
+    http.get("/api/v1/workspaces/{workspace_id}/meetings", ({ response }) =>
+      response(200).json(page([])),
+    ),
+  );
+  const { user } = renderAll({ from: "2026-01-01", to: "2026-01-31" });
+
+  // Act
+  await user.click(await screen.findByRole("button", { name: "Clear filters" }));
+
+  // Assert
+  expect([screen.getByLabelText("From"), screen.getByLabelText("To")]).toEqual([
+    expect.objectContaining({ value: "" }),
+    expect.objectContaining({ value: "" }),
+  ]);
 });
 
 test("a workspace with more meetings is pointed at", async () => {
