@@ -84,10 +84,10 @@ export function WorkspaceMeetings({
     placeholderData: keepPreviousData,
   });
   useEffect(() => {
-    if (folders.isSuccess && folderId !== null && (hasGlobalFilters || !knownFolder)) {
+    if (folders.isSuccess && folderId !== null && !knownFolder) {
       onFolder(null);
     }
-  }, [folders.isSuccess, folderId, hasGlobalFilters, knownFolder, onFolder]);
+  }, [folders.isSuccess, folderId, knownFolder, onFolder]);
 
   const selectFolder = (nextFolderId: string | null) => {
     if ((hasGlobalFilters || draft.trim() !== "") && nextFolderId !== null) {
