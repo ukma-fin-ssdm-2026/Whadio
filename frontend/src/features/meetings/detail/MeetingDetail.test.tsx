@@ -161,6 +161,24 @@ test("tab panel is labelled by the selected tab", () => {
   expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Transcript");
 });
 
+test("selecting a transcript timestamp opens the recording tab", async () => {
+  // Arrange
+  serveContent();
+  serveSpokenTranscript();
+  const onTab = vi.fn();
+  renderDetail({
+    meeting: meeting({ recording_available: true }),
+    tab: "transcript",
+    onTab,
+  });
+
+  // Act
+  fireEvent.click(await screen.findByRole("button", { name: "Play from 00:00" }));
+
+  // Assert
+  expect(onTab).toHaveBeenCalledWith("recording");
+});
+
 test.for([
   ["recording", /^Recording$/],
   ["queued", /^Queued$/],

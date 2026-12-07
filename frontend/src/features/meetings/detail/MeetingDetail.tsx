@@ -1,6 +1,6 @@
 import { Box, Chip, Stack, Tab, Tabs } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useEffect, useId } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { NoteRead, TranscriptRead } from "@/shared/api/types";
 import { formatDate } from "@/shared/lib/format";
 import { ErrorBanner } from "@/shared/ui/ErrorBanner";
@@ -57,6 +57,8 @@ export function MeetingDetail({
   onTranscriptCorrected,
 }: MeetingDetailProps) {
   const id = useId();
+  const [seekRequest, setSeekRequest] = useState<{ id: number; seconds: number } | null>(null);
+  const seekId = useRef(0);
   const notesResult = useQuery(meetingQueries.notes(meeting));
   const transcriptResult = useQuery(meetingQueries.transcript(meeting, revisionId));
   const { data: transcriptAnswer, refetch: refetchTranscript } = transcriptResult;
@@ -64,6 +66,12 @@ export function MeetingDetail({
   const transcriptPending = transcriptAnswer === TRANSCRIPT_PENDING;
   const transcript = transcriptPending ? null : (transcriptAnswer ?? null);
   const meetingEnded = !isInProgress(meeting.state);
+
+  const seekFromTranscript = (seconds: number) => {
+    seekId.current += 1;
+    setSeekRequest({ id: seekId.current, seconds });
+    onTab("recording");
+  };
 
   // `enabled` stays on past `processing`, so nothing else would ask again until `staleTime`.
   useEffect(() => {
@@ -145,7 +153,9 @@ export function MeetingDetail({
               },
             }}
           >
-            {tab === "recording" && <RecordingPlayer key={meeting.id} meeting={meeting} />}
+            {tab === "recording" && (
+              <RecordingPlayer key={meeting.id} meeting={meeting} seekRequest={seekRequest} />
+            )}
             <TranscriptPanel
               meeting={meeting}
               transcript={transcript}
@@ -160,6 +170,7 @@ export function MeetingDetail({
               }}
               onUnsavedChange={onUnsavedChange}
               onCorrected={onTranscriptCorrected}
+              onSeek={seekFromTranscript}
             />
           </Box>
         )}

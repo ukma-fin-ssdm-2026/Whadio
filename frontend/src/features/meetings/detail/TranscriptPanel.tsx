@@ -9,7 +9,7 @@ import { matchingSegments, NO_MATCH } from "./segments";
 import { TranscriptEditor } from "./TranscriptEditor";
 
 interface TranscriptPanelProps {
-  meeting: Pick<Meeting, "id" | "state">;
+  meeting: Pick<Meeting, "id" | "state" | "recordingAvailable">;
   transcript: TranscriptRead | null;
   missing: boolean;
   loading: boolean;
@@ -20,6 +20,7 @@ interface TranscriptPanelProps {
   onShowCurrent: () => void;
   onUnsavedChange: (unsaved: boolean) => void;
   onCorrected?: (found: Correction[]) => void;
+  onSeek?: (seconds: number) => void;
 }
 
 function emptyMessage(transcript: TranscriptRead | null, missing: boolean, failed: boolean) {
@@ -40,6 +41,7 @@ export function TranscriptPanel({
   onShowCurrent,
   onUnsavedChange,
   onCorrected,
+  onSeek,
 }: TranscriptPanelProps) {
   const editable = transcript?.revision.is_current === true && !isInProgress(meeting.state);
   const [editedBase, setEditedBase] = useState<TranscriptRead | null>(null);
@@ -97,7 +99,12 @@ export function TranscriptPanel({
         ) : (
           <Stack sx={{ gap: 1.5 }}>
             {segments.map((item) => (
-              <SegmentRow key={item.id} speaker={item.speaker} startSeconds={item.start_seconds}>
+              <SegmentRow
+                key={item.id}
+                speaker={item.speaker}
+                startSeconds={item.start_seconds}
+                onSeek={meeting.recordingAvailable ? onSeek : undefined}
+              >
                 <Typography color="textSecondary">{item.text}</Typography>
               </SegmentRow>
             ))}

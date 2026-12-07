@@ -71,6 +71,21 @@ test("an available recording plays from its link", async () => {
   await waitFor(() => expect(player()).toBe(LINK));
 });
 
+test("a seek requested before metadata loads is applied when it becomes available", async () => {
+  // Arrange
+  serveLink();
+  renderWithProviders(
+    <RecordingPlayer meeting={availableMeeting} seekRequest={{ id: 1, seconds: 65 }} />,
+  );
+  const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+
+  // Act
+  fireEvent.loadedMetadata(video);
+
+  // Assert
+  expect(video.currentTime).toBe(65);
+});
+
 test("an unavailable recording requests no link", async () => {
   // Arrange
   const traffic = serveLink();

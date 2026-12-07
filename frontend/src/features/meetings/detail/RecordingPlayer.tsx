@@ -1,7 +1,7 @@
 import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
 import { Box, Typography } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { meetingQueries } from "../api/meetings";
 import type { Meeting } from "../model";
 
@@ -21,10 +21,28 @@ const EMPTY_PLAYER_BACKGROUND = `
   linear-gradient(135deg, transparent 48%, rgb(var(--mui-palette-primary-darkChannel) / 45%)),
   var(--mui-palette-grey-900)`;
 
-export function RecordingPlayer({ meeting }: { meeting: Meeting }) {
+interface RecordingPlayerProps {
+  meeting: Meeting;
+  seekRequest?: { id: number; seconds: number } | null;
+}
+
+export function RecordingPlayer({ meeting, seekRequest = null }: RecordingPlayerProps) {
   const { data: link, error, refetch } = useQuery(meetingQueries.recording(meeting));
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const resumeAt = useRef<number | null>(null);
+  const pendingSeek = useRef<number | null>(null);
   const [unplayableUrl, setUnplayableUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!seekRequest) return;
+    const video = videoRef.current;
+    if (video && video.readyState >= 1) {
+      video.currentTime = seekRequest.seconds;
+      pendingSeek.current = null;
+    } else {
+      pendingSeek.current = seekRequest.seconds;
+    }
+  }, [seekRequest]);
 
   // Every renewal yields a new URL, so counting per URL would loop on a missing file.
   async function renewLink(video: HTMLVideoElement, failedUrl: string) {
@@ -39,6 +57,12 @@ export function RecordingPlayer({ meeting }: { meeting: Meeting }) {
   }
 
   function resume(video: HTMLVideoElement) {
+    if (pendingSeek.current !== null) {
+      video.currentTime = pendingSeek.current;
+      pendingSeek.current = null;
+      resumeAt.current = null;
+      return;
+    }
     if (resumeAt.current === null) return;
     video.currentTime = resumeAt.current;
     resumeAt.current = null;
@@ -58,6 +82,7 @@ export function RecordingPlayer({ meeting }: { meeting: Meeting }) {
         }}
       >
         <video
+          ref={videoRef}
           controls
           src={url}
           aria-label={`${meeting.title} recording`}
