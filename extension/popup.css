@@ -100,6 +100,21 @@ p {
   line-height: 1.5;
 }
 
+.check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 0 16px;
+}
+
+.check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 1px 0 0;
+  accent-color: var(--primary);
+}
+
 .field {
   position: relative;
   display: block;
@@ -255,21 +270,6 @@ button.link:hover {
   background: var(--tint);
   color: var(--tint-contrast);
   font-size: 14px;
-}
-
-.check {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 0 0 16px;
-}
-
-.check input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 1px 0 0;
-  accent-color: var(--primary);
 }
 
 .live {

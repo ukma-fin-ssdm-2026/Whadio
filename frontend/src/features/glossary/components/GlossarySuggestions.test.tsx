@@ -161,6 +161,20 @@ test("a correction already in the glossary stays in the dialog with a note", asy
   expect(await within(dialog).findByText("Already in the glossary")).toBeInTheDocument();
 });
 
+test("editing a refused term clears its note", async () => {
+  // Arrange
+  serveAdds("Olama");
+  const { user, dialog } = await review();
+  await user.click(addButton(dialog));
+  await within(dialog).findByText("Already in the glossary");
+
+  // Act
+  await user.type(within(dialog).getByRole("textbox", { name: "Term" }), "s");
+
+  // Assert
+  expect(within(dialog).queryByText("Already in the glossary")).not.toBeInTheDocument();
+});
+
 test("the other corrections are added when one is already in the glossary", async () => {
   // Arrange
   const sent = serveAdds("Olama");

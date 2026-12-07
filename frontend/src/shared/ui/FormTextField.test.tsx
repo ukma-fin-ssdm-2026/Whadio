@@ -8,22 +8,34 @@ import { FormTextField } from "./FormTextField";
 
 const schema = z.object({ name: z.string().min(1, "Enter a name") });
 
-function NameForm({ onValid }: { onValid: (values: z.output<typeof schema>) => void }) {
+function NameForm({
+  onValid,
+  serverError,
+}: {
+  onValid: (values: z.output<typeof schema>) => void;
+  serverError?: string;
+}) {
   const { control, handleSubmit } = useForm({
     resolver: zodResolver(schema),
     defaultValues: { name: "" },
   });
   return (
     <form noValidate onSubmit={handleSubmit(onValid)}>
-      <FormTextField control={control} name="name" label="Name" helperText="Shown to members" />
+      <FormTextField
+        control={control}
+        name="name"
+        label="Name"
+        helperText="Shown to members"
+        serverError={serverError}
+      />
       <button type="submit">Save</button>
     </form>
   );
 }
 
-function renderForm() {
+function renderForm(serverError?: string) {
   const onValid = vi.fn();
-  render(<NameForm onValid={onValid} />);
+  render(<NameForm onValid={onValid} serverError={serverError} />);
   return { onValid, user: userEvent.setup() };
 }
 
@@ -67,4 +79,31 @@ test("submits what was typed", async () => {
 
   // Assert
   expect(onValid).toHaveBeenCalledWith({ name: "Standup" }, expect.anything());
+});
+
+test("shows a server error in place of the helper text", () => {
+  // Act
+  renderForm("Name is taken");
+
+  // Assert
+  expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("Name is taken");
+});
+
+test("marks the field invalid while a server error stands", () => {
+  // Act
+  renderForm("Name is taken");
+
+  // Assert
+  expect(screen.getByLabelText("Name")).toBeInvalid();
+});
+
+test("shows the validation error over a server error", async () => {
+  // Arrange
+  const { user } = renderForm("Name is taken");
+
+  // Act
+  await user.click(screen.getByRole("button", { name: "Save" }));
+
+  // Assert
+  expect(screen.getByLabelText("Name")).toHaveAccessibleDescription("Enter a name");
 });
