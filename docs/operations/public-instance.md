@@ -24,6 +24,7 @@ empty Google Cloud account, and how it is operated.
 | TLS | Let's Encrypt certificate for `app.whadio.com` from `certbot` on the VM |
 | Mail relay | Brevo, free plan (300 emails a day): `smtp-relay.brevo.com:587` with STARTTLS, sender `no-reply@whadio.com`, domain records in the zone `whadio-com` |
 | Stack | `/opt/whadio`, a checkout of the deployed commit owned by the `deploy` user, with `COMPOSE_PROFILES=core,gpu,storage` and that commit's images from GHCR; [automatic deploys](automatic-deploys.md) keep it on `main` |
+| GPU host | Optional: a PC that runs the workers and Ollama behind SSH tunnels it opens to the VM, while the VM's workers stand by; [GPU host of the public instance](gpu-host.md) sets it up |
 
 ## Building it from scratch
 
