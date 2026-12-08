@@ -74,7 +74,7 @@ jobs:
             <(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" --jq '.files[].filename' | sort) \
             <(tr ' ' '\n' <<< "$RELEASE_FILES" | sort))
           if [[ -n "$unexpected" ]]; then
-            echo "::error::Release commit ${GITHUB_SHA} changes files a release never does:" $unexpected
+            echo "::error::Release commit ${GITHUB_SHA} changes files a release never does: ${unexpected//$'\n'/ }"
             exit 1
           fi
           echo "release=true" >> "$GITHUB_OUTPUT"
@@ -196,7 +196,7 @@ jobs:
             <(gh pr diff "$number" --repo "$GITHUB_REPOSITORY" --name-only | sort) \
             <(tr ' ' '\n' <<< "$RELEASE_FILES" | sort))
           if [[ -n "$unexpected" ]]; then
-            echo "::error::Pull request #${number} changes files a release never does:" $unexpected
+            echo "::error::Pull request #${number} changes files a release never does: ${unexpected//$'\n'/ }"
             exit 1
           fi
           gh pr checks "$number" --repo "$GITHUB_REPOSITORY" --watch --fail-fast
