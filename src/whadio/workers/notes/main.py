@@ -84,6 +84,8 @@ async def serve(settings: NotesWorkerSettings) -> None:
         concurrency=notes.concurrency,
         consumer_timeout=notes.job_timeout + _CONSUMER_TIMEOUT_MARGIN,
         shutdown_grace=notes.shutdown_grace,
+        priority=notes.consumer_priority,
+        standby=notes.standby,
     )
     async with open_chat_model(notes) as model:
         await serve_jobs(NOTES_WORKER, build_runner(notes, model), settings.broker, options, stop)

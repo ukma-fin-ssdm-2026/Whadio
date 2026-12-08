@@ -54,6 +54,8 @@ async def serve(settings: AsrWorkerSettings) -> None:
         # A job first waits for its slot to restart a process that crashed or overran.
         consumer_timeout=asr.startup_timeout + asr.job_timeout + _CONSUMER_TIMEOUT_MARGIN,
         shutdown_grace=asr.shutdown_grace,
+        priority=asr.consumer_priority,
+        standby=asr.standby,
     )
     await serve_jobs(ASR_WORKER, build_runner(settings), settings.broker, options, stop)
 

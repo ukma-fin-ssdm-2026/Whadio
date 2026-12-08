@@ -1,12 +1,13 @@
 from datetime import timedelta
 from typing import Annotated, ClassVar, Final, Self
 
-from pydantic import BaseModel, Field, HttpUrl, SecretStr, model_validator
+from pydantic import Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ...shared.broker import BrokerSettings
 from ...shared.logs import LogLevel
 from ...shared.notes_llm import AnthropicLlm, OllamaLlm
+from ..supervision.settings import ConsumerSettings
 from .claude import Effort
 
 _MIN_PROMPT_TOKENS: Final = 1_000
@@ -37,7 +38,7 @@ class OllamaSettings(OllamaLlm):
 type LlmSettings = Annotated[AnthropicSettings | OllamaSettings, Field(discriminator="provider")]
 
 
-class NotesSettings(BaseModel):
+class NotesSettings(ConsumerSettings):
     llm: LlmSettings = Field(description="The language model that writes notes")
     max_output_tokens: int = Field(
         default=16_000, ge=1_024, description="Upper bound of one answer, thinking included"

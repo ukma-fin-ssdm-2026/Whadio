@@ -47,6 +47,20 @@ def test_settings_read_nested_variables_from_the_environment(
     assert settings.notes.job_timeout == timedelta(minutes=20)
 
 
+def test_settings_read_the_consumer_priority_and_standby_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv("WHADIO_NOTES__CONSUMER_PRIORITY", "-1")
+    monkeypatch.setenv("WHADIO_NOTES__STANDBY", "true")
+
+    # Act
+    notes = load_notes_worker_settings().notes
+
+    # Assert
+    assert (notes.consumer_priority, notes.standby) == (-1, True)
+
+
 def test_settings_read_the_dotenv_file_of_the_working_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
