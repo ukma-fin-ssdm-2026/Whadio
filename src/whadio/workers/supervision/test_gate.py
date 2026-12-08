@@ -7,30 +7,46 @@ from aio_pika.exceptions import ConnectionClosed
 
 from .gate import ConsumeGate, IConsumeCondition, Standby, keep_deciding
 
+_DEADLINE = timedelta(milliseconds=50)
+
 
 class _Consumer:
     """A queue with `others` consumers besides this worker's, counted as RabbitMQ counts them;
-    the first `broken` counts fail."""
+    the first `broken` counts fail, and the first call named in `hangs` never returns."""
 
     def __init__(
-        self, others: int, *, consuming: bool = False, holding: bool = False, broken: int = 0
+        self,
+        others: int,
+        *,
+        consuming: bool = False,
+        holding: bool = False,
+        broken: int = 0,
+        hangs: tuple[str, ...] = (),
     ) -> None:
         self.queue: str = "jobs"
         self.consuming: bool = consuming
         self.holding: bool = holding
         self.others: int = others
         self.broken: int = broken
+        self.hangs: list[str] = list(hangs)
         self.calls: list[str] = []
         self.started: asyncio.Event = asyncio.Event()
 
+    async def _hang_once(self, call: str) -> None:
+        if call in self.hangs:
+            self.hangs.remove(call)
+            await asyncio.Event().wait()
+
     async def count(self) -> int:
         await asyncio.sleep(0)
+        await self._hang_once("count")
         if self.broken:
             self.broken -= 1
             raise ConnectionClosed(320, "CONNECTION_FORCED")
         return self.others + (1 if self.consuming or self.holding else 0)
 
     async def start(self) -> None:
+        await self._hang_once("start")
         self.consuming = True
         self.calls.append("start")
         self.started.set()
@@ -56,7 +72,7 @@ class _Broken:
 
 
 def _settle(consumer: _Consumer, conditions: tuple[IConsumeCondition, ...]) -> list[str]:
-    asyncio.run(ConsumeGate(consumer, conditions).settle())
+    asyncio.run(ConsumeGate(consumer, conditions, deadline=_DEADLINE).settle())
     return consumer.calls
 
 
@@ -68,7 +84,7 @@ async def _decide_until_started(consumer: _Consumer) -> tuple[bool, bool]:
         failed.append(True)
         stop.set()
 
-    gate = ConsumeGate(consumer, (Standby(),))
+    gate = ConsumeGate(consumer, (Standby(),), deadline=_DEADLINE)
     deciding = asyncio.create_task(keep_deciding(gate, timedelta(milliseconds=1), stop, fail))
     async with asyncio.timeout(5):
         await consumer.started.wait()
@@ -79,7 +95,7 @@ async def _decide_until_started(consumer: _Consumer) -> tuple[bool, bool]:
 
 async def _decide_with(condition: IConsumeCondition) -> bool:
     stop = asyncio.Event()
-    gate = ConsumeGate(_Consumer(0), (condition,))
+    gate = ConsumeGate(_Consumer(0), (condition,), deadline=_DEADLINE)
     async with asyncio.timeout(5):
         await keep_deciding(gate, timedelta(seconds=10), stop, stop.set)
     return stop.is_set()
@@ -154,7 +170,7 @@ def test_conditions_do_not_see_the_workers_own_cancelled_consumer() -> None:
 def test_concurrent_decisions_start_one_consumer() -> None:
     # Arrange
     consumer = _Consumer(0)
-    gate = ConsumeGate(consumer, ())
+    gate = ConsumeGate(consumer, (), deadline=_DEADLINE)
 
     async def decide_twice() -> None:
         await asyncio.gather(gate.settle(), gate.settle())
@@ -169,7 +185,7 @@ def test_concurrent_decisions_start_one_consumer() -> None:
 def test_gate_logs_each_change_of_its_decision_once(caplog: pytest.LogCaptureFixture) -> None:
     # Arrange
     consumer = _Consumer(1)
-    gate = ConsumeGate(consumer, (Standby(),))
+    gate = ConsumeGate(consumer, (Standby(),), deadline=_DEADLINE)
 
     async def scenario() -> None:
         await gate.settle()
@@ -188,6 +204,18 @@ def test_gate_logs_each_change_of_its_decision_once(caplog: pytest.LogCaptureFix
 def test_deciding_again_after_a_lost_connection_starts_consuming() -> None:
     # Arrange
     consumer = _Consumer(0, broken=2)
+
+    # Act
+    outcome = asyncio.run(_decide_until_started(consumer))
+
+    # Assert
+    assert outcome == (True, False)
+
+
+@pytest.mark.parametrize("call", ["count", "start"])
+def test_deciding_goes_on_after_a_broker_call_that_never_returns(call: str) -> None:
+    # Arrange
+    consumer = _Consumer(0, hangs=(call,))
 
     # Act
     outcome = asyncio.run(_decide_until_started(consumer))

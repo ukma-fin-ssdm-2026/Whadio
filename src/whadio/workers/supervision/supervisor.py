@@ -259,7 +259,7 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
 
         await _watch_consumer_cancel(channel, on_consumer_cancelled)
         consumer = _JobConsumer(jobs, on_message, options, in_flight)
-        gate = _gate(consumer, options)
+        gate = _gate(consumer, options, broker.timeout)
         policy = SupervisorPolicy(
             job_publisher=options.job_publisher, recheck=_recheck(gate, options.contracts)
         )
@@ -287,11 +287,11 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
         raise WorkerFailedError(f"{spec.name} stopped after a failure; the log has its cause")
 
 
-def _gate(consumer: _JobConsumer, options: ConsumerOptions) -> ConsumeGate:
+def _gate(consumer: _JobConsumer, options: ConsumerOptions, deadline: timedelta) -> ConsumeGate:
     conditions: list[IConsumeCondition] = [Standby()] if options.standby else []
     if options.contracts is not None:
         conditions.append(options.contracts)
-    return ConsumeGate(consumer, conditions)
+    return ConsumeGate(consumer, conditions, deadline=deadline)
 
 
 def _recheck(

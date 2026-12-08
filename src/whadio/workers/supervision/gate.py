@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from datetime import timedelta
 from typing import Final, Protocol
@@ -47,9 +47,16 @@ class IConsumer(Protocol):
 
 
 class ConsumeGate:
-    def __init__(self, consumer: IConsumer, conditions: Sequence[IConsumeCondition]) -> None:
+    def __init__(
+        self,
+        consumer: IConsumer,
+        conditions: Sequence[IConsumeCondition],
+        *,
+        deadline: timedelta,
+    ) -> None:
         self._consumer: IConsumer = consumer
         self._conditions: Sequence[IConsumeCondition] = conditions
+        self._deadline: timedelta = deadline
         self._announced: bool | None = None
         # A job that fails validation settles the gate between two of its checks.
         self._lock: asyncio.Lock = asyncio.Lock()
@@ -63,17 +70,28 @@ class ConsumeGate:
         # RabbitMQ counts a cancelled consumer until the jobs it was given are settled, and its
         # prefetch limit is per consumer: a new one beside it would exceed the worker's concurrency.
         idle = not consumer.consuming and not consumer.holding
-        others = await consumer.count() - (0 if idle else 1)
+        others = await _within(consumer.count(), self._deadline) - (0 if idle else 1)
         allowed = all([await condition.allows(others) for condition in self._conditions])
         if allowed and idle:
-            await consumer.start()
+            await _within(consumer.start(), self._deadline)
         elif not allowed and consumer.consuming:
-            await consumer.stop()
+            await _within(consumer.stop(), self._deadline)
         if consumer.consuming is not self._announced:
             self._announced = consumer.consuming
             logger.info(
                 "Consuming %s" if consumer.consuming else "Standing by on %s", consumer.queue
             )
+
+
+async def _within[T](call: Awaitable[T], deadline: timedelta) -> T:
+    # A call on a link that went silent never returns, and cancelling it may not end it either,
+    # as `stop_consuming` explains: it is left to end with the connection.
+    task = asyncio.ensure_future(call)
+    done, _ = await asyncio.wait({task}, timeout=deadline.total_seconds())
+    if task not in done:
+        task.cancel()
+        raise TimeoutError
+    return task.result()
 
 
 async def keep_deciding(
