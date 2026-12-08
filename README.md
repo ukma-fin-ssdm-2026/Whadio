@@ -110,8 +110,8 @@ browser then resolves the same storage host used to sign links for the Compose A
 
 ### Try Whadio
 
-The public instance runs at <https://app.whadio.com>, in `invite-only` mode: an account needs an
-invitation or a registration link from the operator. Unlike the built-in default, this instance
+The public instance runs at <https://app.whadio.com>, in `verified` mode: anyone can create an
+account there through an emailed link. Unlike the built-in default, this instance
 writes notes with Claude, so it sends transcripts, with their context meetings, to Anthropic
 (FR-022). [Public instance on Google Cloud](docs/operations/public-instance.md) describes how it
 runs.
