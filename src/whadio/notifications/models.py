@@ -47,7 +47,8 @@ class NotificationOutbox(Base):
         UniqueConstraint("dedupe_key"),
         CheckConstraint("attempts >= 0", name="attempts"),
         CheckConstraint(
-            f"(recipient_user_id IS NULL) = (kind = '{NoticeKind.REGISTRATION_LINK}')",
+            "(recipient_user_id IS NULL) = "
+            f"(kind IN ('{NoticeKind.REGISTRATION_LINK}', '{NoticeKind.INVITATION_LINK}'))",
             name="recipient",
         ),
         CheckConstraint("jsonb_typeof(payload) = 'object'", name="payload"),

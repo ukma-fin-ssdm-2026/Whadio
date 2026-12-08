@@ -9,6 +9,7 @@ from .templates import (
     ActivityNotice,
     AppLinks,
     HostedEviction,
+    InvitationLinkNotice,
     Locale,
     MailContent,
     Notice,
@@ -22,6 +23,7 @@ from .templates import (
     address_key,
     render,
     render_account_link,
+    render_invitation_link,
 )
 
 ADDRESS_KEY = address_key("alice@example.com")
@@ -57,6 +59,9 @@ PASSWORD_RESET = PasswordResetNotice(
 SIGN_IN_REMINDER = SignInReminderNotice(
     reset_id=MEETING_ID, issued_at=ISSUED_AT, expires_at=EXPIRES_AT, address_key=ADDRESS_KEY
 )
+INVITATION_LINK = InvitationLinkNotice(
+    invitation_id=MEETING_ID, issued_at=ISSUED_AT, expires_at=EXPIRES_AT
+)
 ACCOUNT_LINKS = [
     pytest.param(REGISTRATION_LINK, id="registration-link"),
     pytest.param(PASSWORD_RESET, id="password-reset"),
@@ -70,6 +75,18 @@ def _english(notice: ActivityNotice) -> MailContent:
 
 def _english_account_link(notice: AccountLinkNotice) -> MailContent:
     return render_account_link(notice, ACCOUNT_LINK_URL, LINKS, Locale.ENGLISH)
+
+
+def _english_invitation(
+    inviter_name: str = "Olena Koval", workspace_name: str = "Product team"
+) -> MailContent:
+    return render_invitation_link(
+        INVITATION_LINK,
+        ACCOUNT_LINK_URL,
+        workspace_name=workspace_name,
+        inviter_name=inviter_name,
+        locale=Locale.ENGLISH,
+    )
 
 
 @pytest.mark.parametrize(
@@ -272,10 +289,49 @@ def test_sign_in_reminder_points_to_the_sign_in_page() -> None:
     assert "Sign in: https://whadio.example.com/sign-in\n" in mail.body
 
 
+def test_invitation_mail_carries_its_link_and_when_it_stops_working() -> None:
+    # Act
+    mail = _english_invitation()
+
+    # Assert
+    assert f"by 2026-11-23 at 14:05 UTC:\n\n{ACCOUNT_LINK_URL}\n\n" in mail.body
+
+
+def test_invitation_subject_names_the_inviter_and_the_workspace() -> None:
+    # Act
+    mail = _english_invitation()
+
+    # Assert
+    assert mail.subject == "Olena Koval invited you to “Product team” on Whadio"
+
+
+def test_invitation_names_with_line_breaks_stay_on_one_subject_line() -> None:
+    # Act
+    mail = _english_invitation("Olena\r\nBcc: someone@example.com", "A\nB")
+
+    # Assert
+    assert mail.subject == "Olena Bcc: someone@example.com invited you to “A B” on Whadio"
+
+
+def test_invitation_notice_refuses_to_hold_the_names_it_mails() -> None:
+    # Arrange
+    payload = {
+        **INVITATION_LINK.model_dump(mode="json", exclude={"kind"}),
+        "workspace_name": "Product team",
+    }
+
+    # Act / Assert
+    with pytest.raises(ValidationError, match="workspace_name"):
+        InvitationLinkNotice.model_validate(payload)
+
+
 @pytest.mark.parametrize(
-    "notice", [RegistrationLinkNotice, PasswordResetNotice, SignInReminderNotice]
+    "notice",
+    [RegistrationLinkNotice, PasswordResetNotice, SignInReminderNotice, InvitationLinkNotice],
 )
-def test_account_link_notice_refuses_to_hold_a_token(notice: type[AccountLinkNotice]) -> None:
+def test_account_link_notice_refuses_to_hold_a_token(
+    notice: type[AccountLinkNotice | InvitationLinkNotice],
+) -> None:
     # Arrange
     payload = {
         "registration_id": str(MEETING_ID),

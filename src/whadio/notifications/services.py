@@ -19,6 +19,7 @@ from .smtp import IMailSender, MailDeliveryError, OutgoingMail
 from .templates import (
     AccountLinkNotice,
     AppLinks,
+    InvitationLinkNotice,
     Locale,
     MailContent,
     PasswordResetNotice,
@@ -26,11 +27,13 @@ from .templates import (
     SignInReminderNotice,
     render,
     render_account_link,
+    render_invitation_link,
 )
 
 logger = logging.getLogger(__name__)
 
 _ADDRESS_LIKE: Final = re.compile(r"\S+@\S+")
+_STALE_LINK: Final = "The link was used, issued again or has expired"
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +52,14 @@ class AccountLinkMail:
     url: str = field(repr=False)
 
 
+@dataclass(frozen=True, slots=True)
+class InvitationLinkMail:
+    recipient: Recipient
+    url: str = field(repr=False)
+    workspace_name: str
+    inviter_name: str
+
+
 class IAccountLinks(Protocol):
     @property
     def email_window(self) -> timedelta:
@@ -61,6 +72,13 @@ class IAccountLinks(Protocol):
         None once the link was used, issued again or expired. A retried send gets a new token
         too, so an attempt the relay accepted but the outbox never recorded stops working: an
         accepted limit, since a stale link failing is the safe side.
+        """
+        ...
+
+    async def renew_invitation(self, notice: InvitationLinkNotice, /) -> InvitationLinkMail | None:
+        """As `renew`, with the workspace and inviter names read when the mail is sent.
+
+        None also once the invitation was answered or cancelled, or its inviter lost the role.
         """
         ...
 
@@ -169,9 +187,21 @@ class NotificationDrainer:
             case RegistrationLinkNotice() | PasswordResetNotice() | SignInReminderNotice():
                 link = await unit.account_links.renew(notice)
                 if link is None:
-                    return "The link was used, issued again or has expired"
+                    return _STALE_LINK
                 recipient = link.recipient
                 content = render_account_link(notice, link.url, self._links, Locale.ENGLISH)
+            case InvitationLinkNotice():
+                invitation = await unit.account_links.renew_invitation(notice)
+                if invitation is None:
+                    return _STALE_LINK
+                recipient = invitation.recipient
+                content = render_invitation_link(
+                    notice,
+                    invitation.url,
+                    workspace_name=invitation.workspace_name,
+                    inviter_name=invitation.inviter_name,
+                    locale=Locale.ENGLISH,
+                )
             case _:
                 found = (
                     None

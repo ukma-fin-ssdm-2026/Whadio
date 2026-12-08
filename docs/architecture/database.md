@@ -146,7 +146,10 @@ Revision `0014` adds registration links, password resets and sign-in reminders t
 notification outbox. Only registration links have no recipient user ID. Downgrade refuses
 to discard unsent account links.
 
-The current head is `0014`.
+Revision `0015` adds invitation links to the notification outbox. Like registration links, they
+have no recipient user ID. Downgrade refuses to discard unsent invitation links.
+
+The current head is `0015`.
 
 Cleanup passes use UUID keyset windows and advance after each batch, including failed or locked
 items. Each pass attempts each selected item at most once; failed items remain durable for the
