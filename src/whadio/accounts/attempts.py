@@ -36,7 +36,7 @@ class FailedAttempts:
         recent = [] if attempts is None else [at for at in attempts if at + self._window > now]
         if len(recent) < self._limit:
             return None
-        return max(1, math.ceil((recent[-self._limit] + self._window - now).total_seconds()))
+        return max(1, math.ceil((min(recent[-self._limit :]) + self._window - now).total_seconds()))
 
     def attempt(self, address: str, now: datetime) -> None:
         self._sweep(now)
