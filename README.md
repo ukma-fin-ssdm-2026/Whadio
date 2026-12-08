@@ -110,8 +110,8 @@ browser then resolves the same storage host used to sign links for the Compose A
 
 ### Try Whadio
 
-The public instance runs at <https://app.whadio.com>, in `invite-only` mode: an account needs an
-invitation or a registration link from the operator. Unlike the built-in default, this instance
+The public instance runs at <https://app.whadio.com>, in `verified` mode: anyone can create an
+account there through an emailed link. Unlike the built-in default, this instance
 writes notes with Claude, so it sends transcripts, with their context meetings, to Anthropic
 (FR-022). [Public instance on Google Cloud](docs/operations/public-instance.md) describes how it
 runs.
@@ -190,7 +190,7 @@ The command prints a single-use link valid for 24 hours. Hand it to its intended
 privately; issuing another link for the same address invalidates the earlier one. Only the token's
 hash is stored. An existing account is refused; use `whadio links password-reset` to recover it.
 
-The registration page is not available yet. To redeem the link through the API, take the
+The link opens the web app's registration page. To redeem it through the API instead, take the
 registration ID from `/registrations/<id>` and the token from `#token=<token>`, then send:
 
 ```bash
@@ -220,9 +220,8 @@ uv run whadio links password-reset --email person@example.com
 ```
 
 The reset link is single-use and valid for one hour, in either registration mode. Reissuing it
-invalidates the previous link. The SPA has no reset page yet
-([#189](https://github.com/ukma-fin-ssdm-2026/Whadio/issues/189)). To redeem the link
-through the API, take the reset ID from `/password-resets/<id>` and the token from
+invalidates the previous link. The link opens the web app's reset page. To redeem it through the
+API instead, take the reset ID from `/password-resets/<id>` and the token from
 `#token=<token>`, then send:
 
 ```bash

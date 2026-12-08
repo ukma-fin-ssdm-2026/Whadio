@@ -2,9 +2,9 @@
 
 The public instance runs at <https://app.whadio.com>. It is the single-host production stack from
 the README's [Deploying](../../README.md#deploying) section on one Google Cloud VM: CPU
-transcription, notes written by Claude through the Anthropic API, and `invite-only`
-registration. This guide records how the instance is built, so that it can be rebuilt from an
-empty Google Cloud account, and how it is operated.
+transcription, notes written by Claude through the Anthropic API, and `verified` registration:
+anyone can create an account through an emailed link. This guide records how the instance is
+built, so that it can be rebuilt from an empty Google Cloud account, and how it is operated.
 
 `whadio.com` itself is reserved for a separate site and is not part of this setup.
 
@@ -146,9 +146,10 @@ gcloud compute disks add-resource-policies whadio-1 --resource-policies=whadio-d
 ### 5. Configuration secret
 
 Fill a copy of `.env.production.example` on your computer, as the README's Deploying section
-describes, with `WHADIO_PUBLIC_URL=https://app.whadio.com/` and
-`WHADIO_REGISTRATION_MODE=invite-only`. Keep the copy outside the repository: git ignores `.env`
-only. Then store it and let the VM read it:
+describes, with `WHADIO_PUBLIC_URL=https://app.whadio.com/`, `WHADIO_REGISTRATION_MODE=verified`
+and the relay settings from [Sending email](#sending-email): `web` refuses to start in `verified`
+mode without a relay. Keep the copy outside the repository: git ignores `.env` only. Then store it
+and let the VM read it:
 
 ```bash
 gcloud secrets create whadio-env --data-file=PATH_TO_YOUR_COPY
@@ -321,6 +322,23 @@ after accepting it. A row with no attempts means the scheduler does not send; ch
 
 ```bash
 sudo -iu deploy sh -c 'cd /opt/whadio && docker compose exec -T postgres psql --username=postgres --dbname=whadio --command="SELECT kind, created_at, attempts, sent_at, last_error FROM notification_outbox ORDER BY created_at DESC LIMIT 10"'
+```
+
+If Brevo rewrites the links for click tracking, turn tracking off for transactional email: a
+rewritten link carries the `#token=` of a registration, reset or invitation link through Brevo.
+
+### Registration mode
+
+The instance runs in `verified` mode: anyone can request a registration link at `/register`, and
+password resets and invitations are emailed too. nginx limits these requests per client address.
+To change the mode, set `WHADIO_REGISTRATION_MODE` to `verified` or `invite-only` in the
+configuration secret and deploy again, as in
+[Changing the configuration](#changing-the-configuration). Without a working relay, `web` refuses
+to start in `verified` mode and the deploy returns to the running configuration. Links issued
+before a switch keep working until they expire. The instance reports its mode:
+
+```bash
+curl -s https://app.whadio.com/api/v1/instance
 ```
 
 ### Renewing the certificate
