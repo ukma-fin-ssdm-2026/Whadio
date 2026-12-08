@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import Select, and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -619,20 +619,9 @@ class InvitationRepository:
         return self._read(invitation, issue.inviter_role), replaced
 
     async def pending(self, workspace_id: UUID, page: ListWindow) -> list[WorkspaceInvitation]:
-        inviter = aliased(WorkspaceMembership)
-        statement = (
-            select(Invitation, inviter.role)
-            .outerjoin(
-                inviter,
-                and_(
-                    inviter.workspace_id == Invitation.workspace_id,
-                    inviter.user_id == Invitation.invited_by_user_id,
-                ),
-            )
-            .where(
-                Invitation.workspace_id == workspace_id,
-                Invitation.status == InvitationStatus.PENDING,
-            )
+        statement = self._with_inviter_role().where(
+            Invitation.workspace_id == workspace_id,
+            Invitation.status == InvitationStatus.PENDING,
         )
         if page.after is not None:
             created_at = datetime.fromisoformat(page.after.key)
@@ -653,17 +642,9 @@ class InvitationRepository:
     async def cancel(
         self, workspace_id: UUID, invitation_id: UUID, now: datetime
     ) -> tuple[WorkspaceInvitation, bool] | None:
-        inviter = aliased(WorkspaceMembership)
         found = (
             await self._session.execute(
-                select(Invitation, inviter.role)
-                .outerjoin(
-                    inviter,
-                    and_(
-                        inviter.workspace_id == Invitation.workspace_id,
-                        inviter.user_id == Invitation.invited_by_user_id,
-                    ),
-                )
+                self._with_inviter_role()
                 .where(
                     Invitation.workspace_id == workspace_id,
                     Invitation.invitation_id == invitation_id,
@@ -680,6 +661,17 @@ class InvitationRepository:
             invitation.responded_at = now
             await self._session.flush()
         return self._read(invitation, inviter_role), was_pending
+
+    @staticmethod
+    def _with_inviter_role() -> Select[Invitation, WorkspaceRole]:
+        inviter = aliased(WorkspaceMembership)
+        return select(Invitation, inviter.role).outerjoin(
+            inviter,
+            and_(
+                inviter.workspace_id == Invitation.workspace_id,
+                inviter.user_id == Invitation.invited_by_user_id,
+            ),
+        )
 
     @staticmethod
     def _read(invitation: Invitation, inviter_role: WorkspaceRole | None) -> WorkspaceInvitation:
