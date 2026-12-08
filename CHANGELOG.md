@@ -4,6 +4,12 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-08
+
+### Added
+
+- Improve workspace folder navigation ([#459](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/459))
+
 ## [0.28.0] - 2026-12-08
 
 ### Added
