@@ -240,7 +240,7 @@ export function useUploadMeeting(workspaceId: string) {
   });
 }
 
-export function useEditTranscript(meeting: Pick<Meeting, "id" | "state">) {
+export function useEditTranscript(meeting: Pick<Meeting, "id" | "state" | "workspaceId">) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (edit: RevisionInput) =>
@@ -250,12 +250,15 @@ export function useEditTranscript(meeting: Pick<Meeting, "id" | "state">) {
           body: edit,
         }),
       ),
-    onSuccess: (revision) => {
+    onSuccess: async (revision) => {
       // Every cached revision's `is_current` changed with it.
       queryClient.invalidateQueries({ queryKey: transcriptsKey(meeting.id), refetchType: "none" });
       queryClient.setQueryData(meetingQueries.transcript(meeting, null).queryKey, revision);
       // Exact: refetching the recording link under it would restart playback.
-      return queryClient.invalidateQueries({ queryKey: detailKey(meeting.id), exact: true });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: detailKey(meeting.id), exact: true }),
+        queryClient.invalidateQueries({ queryKey: workspaceListsKey(meeting.workspaceId) }),
+      ]);
     },
     onError: (error) => {
       if (error.code !== "STALE_REVISION") return;

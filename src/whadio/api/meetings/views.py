@@ -1,6 +1,11 @@
 from uuid import UUID
 
-from ...meetings.contracts import NoteVersion, QueuedNotes, TranscriptVersion
+from ...meetings.contracts import (
+    UNNAMED_SPEAKER_PREFIX,
+    NoteVersion,
+    QueuedNotes,
+    TranscriptVersion,
+)
 from ...meetings.models import Meeting
 from ...meetings.services import MeetingListing
 from ...processing.enums import JobStatus, JobType
@@ -75,7 +80,7 @@ def transcript_read(version: TranscriptVersion) -> TranscriptRead:
         SpeakerRead(
             id=item.speaker_id,
             display_name=item.display_name,
-            is_unnamed=item.display_name.startswith("Speaker "),
+            is_unnamed=item.display_name.startswith(UNNAMED_SPEAKER_PREFIX),
         )
         for item in version.speakers
     ]
@@ -85,7 +90,7 @@ def transcript_read(version: TranscriptVersion) -> TranscriptRead:
         model_name=version.transcript.model_name,
         original_revision_id=version.original_revision_id,
         is_edited=version.is_edited,
-        has_unnamed_speakers=any(item.is_unnamed for item in speakers),
+        has_unnamed_speakers=version.has_unnamed_speakers,
         revision=RevisionRead(
             id=version.revision.revision_id,
             revision_type=RevisionType(version.revision.revision_type),

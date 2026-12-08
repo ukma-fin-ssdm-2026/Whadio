@@ -246,9 +246,7 @@ async def get_meeting(meeting_id: MeetingId, user: BrowserUser, service: Meeting
         has_unnamed_speakers = False
     else:
         is_edited = version.is_edited
-        has_unnamed_speakers = any(
-            speaker.display_name.startswith("Speaker ") for speaker in version.speakers
-        )
+        has_unnamed_speakers = version.has_unnamed_speakers
     return meeting_read(
         target,
         workspace_id,

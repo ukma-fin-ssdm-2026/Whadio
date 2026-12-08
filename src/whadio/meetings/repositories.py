@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access_policy.contracts import MeetingScope
 from ..shared.errors import Failure, UseCaseError
 from ..shared.pagination import ListWindow
-from .contracts import ContextReference, MeetingFilter, NoteVersion, TranscriptVersion
+from .contracts import (
+    UNNAMED_SPEAKER_PREFIX,
+    ContextReference,
+    MeetingFilter,
+    NoteVersion,
+    TranscriptVersion,
+)
 from .enums import AccessMode, ProcessingState
 from .models import (
     Folder,
@@ -229,7 +235,7 @@ class MeetingRepository:
             .join(Speaker, Speaker.revision_id == TranscriptRevision.revision_id)
             .where(
                 Transcript.meeting_id.in_(meeting_ids),
-                Speaker.display_name.like("Speaker %"),
+                Speaker.display_name.like(f"{UNNAMED_SPEAKER_PREFIX}%"),
             )
             .distinct()
         )

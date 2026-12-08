@@ -518,7 +518,7 @@ test("a deletion marks its workspace's folders for a refetch", async () => {
   expect(isInvalidated(queryClient, folderQueries.list("workspace").queryKey)).toBe(true);
 });
 
-const PROCESSED = { id: "meeting", state: "processed" } as const;
+const PROCESSED = { id: "meeting", state: "processed", workspaceId: "workspace" } as const;
 const CURRENT = meetingQueries.transcript(PROCESSED, null).queryKey;
 const ORIGINAL = meetingQueries.transcript(PROCESSED, "revision").queryKey;
 const RECORDING_LINK = meetingQueries.recording({
@@ -592,6 +592,19 @@ test("a saved revision marks the meeting for a refetch", async () => {
 
   // Assert
   expect(isInvalidated(queryClient, meetingQueries.detail("meeting").queryKey)).toBe(true);
+});
+
+test("a saved revision marks only its workspace's meeting lists for a refetch", async () => {
+  // Arrange
+  const workspaceList = meetingQueries.latest("workspace").queryKey;
+  const otherWorkspaceList = meetingQueries.latest("other").queryKey;
+
+  // Act
+  const queryClient = await editTranscript();
+
+  // Assert
+  expect(isInvalidated(queryClient, workspaceList)).toBe(true);
+  expect(isInvalidated(queryClient, otherWorkspaceList)).toBe(false);
 });
 
 test("a saved revision leaves the recording link alone", async () => {

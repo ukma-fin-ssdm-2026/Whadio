@@ -19,7 +19,7 @@ const EDITED = transcriptRead({
 function renderPanel(changes: Partial<ComponentProps<typeof TranscriptPanel>> = {}) {
   return render(
     <TranscriptPanel
-      meeting={{ id: "meeting", state: "processed" }}
+      meeting={{ id: "meeting", state: "processed", workspaceId: "workspace" }}
       transcript={EDITED}
       missing={false}
       loading={false}
@@ -59,7 +59,7 @@ test("the original of an edited transcript cannot be edited", () => {
 
 test("a transcript whose notes are still being written cannot be edited", () => {
   // Act
-  renderPanel({ meeting: { id: "meeting", state: "processing" } });
+  renderPanel({ meeting: { id: "meeting", state: "processing", workspaceId: "workspace" } });
 
   // Assert
   expect(editButton()).not.toBeInTheDocument();
@@ -67,7 +67,7 @@ test("a transcript whose notes are still being written cannot be edited", () => 
 
 test("the transcript of a meeting whose notes failed can be edited", () => {
   // Act
-  renderPanel({ meeting: { id: "meeting", state: "failed" } });
+  renderPanel({ meeting: { id: "meeting", state: "failed", workspaceId: "workspace" } });
 
   // Assert
   expect(editButton()).toBeInTheDocument();

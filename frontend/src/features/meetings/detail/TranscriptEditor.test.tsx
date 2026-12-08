@@ -51,7 +51,7 @@ function refuseEdits(status: 404 | 409, code: "NOT_FOUND" | "STALE_REVISION") {
 async function startEditing(transcript = BASE) {
   const view = renderWithProviders(
     <TranscriptPanel
-      meeting={{ id: "meeting", state: "processed" }}
+      meeting={{ id: "meeting", state: "processed", workspaceId: "workspace" }}
       transcript={transcript}
       missing={false}
       loading={false}

@@ -5,17 +5,21 @@ interface PageHeaderProps {
   title: string;
   overline?: string;
   description?: string;
-  marker?: ReactNode;
   actions?: ReactNode;
 }
 
-export function PageHeader({ title, overline, description, marker, actions }: PageHeaderProps) {
+export function PageHeader({ title, overline, description, actions }: PageHeaderProps) {
   return (
     <Stack
       direction="row"
-      sx={{ justifyContent: "space-between", alignItems: "flex-start", gap: 2 }}
+      sx={{
+        justifyContent: "space-between",
+        alignItems: "flex-start",
+        gap: 2,
+        flexWrap: "wrap",
+      }}
     >
-      <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ flex: "1 1 14rem", minWidth: 0 }}>
         {overline && (
           <Typography variant="overline" component="p" color="textSecondary">
             {overline}
@@ -24,11 +28,10 @@ export function PageHeader({ title, overline, description, marker, actions }: Pa
         <Typography variant="h1" sx={{ overflowWrap: "anywhere" }}>
           {title}
         </Typography>
-        {marker}
         {description && <Typography color="textSecondary">{description}</Typography>}
       </Box>
       {actions && (
-        <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexShrink: 0 }}>
+        <Stack direction="row" sx={{ gap: 1, alignItems: "center", flexWrap: "wrap" }}>
           {actions}
         </Stack>
       )}

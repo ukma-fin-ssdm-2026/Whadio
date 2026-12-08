@@ -170,6 +170,41 @@ test("meeting with unnamed speakers is marked on its page", () => {
   expect(screen.getByText("Unnamed speakers")).toBeInTheDocument();
 });
 
+test("the current meeting marker does not follow the original transcript revision", async () => {
+  // Arrange
+  serveContent();
+  server.use(
+    http.get("/api/v1/meetings/{meeting_id}/transcript", ({ response }) =>
+      response(200).json(
+        transcriptRead({
+          has_unnamed_speakers: true,
+          revision: { ...transcriptRead().revision, id: "original", revision_type: "original" },
+        }),
+      ),
+    ),
+  );
+
+  // Act
+  renderDetail({ revisionId: "original", tab: "transcript" });
+  await screen.findByRole("heading", { name: "Original transcript" });
+
+  // Assert
+  expect(screen.queryByText("Unnamed speakers")).not.toBeInTheDocument();
+});
+
+test("meeting markers sit together in the page actions", () => {
+  // Arrange
+  refuseTranscript();
+  renderDetail({ meeting: meeting({ is_edited: true, has_unnamed_speakers: true }) });
+
+  // Act
+  const edited = screen.getByText("Edited");
+  const unnamed = screen.getByText("Unnamed speakers");
+
+  // Assert
+  expect(edited.parentElement?.parentElement).toBe(unnamed.parentElement?.parentElement);
+});
+
 test.for([
   ["recording", /^Recording$/],
   ["queued", /^Queued$/],

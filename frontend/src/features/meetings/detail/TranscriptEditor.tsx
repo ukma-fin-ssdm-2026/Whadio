@@ -249,7 +249,7 @@ function showServerError(
 }
 
 interface TranscriptEditorProps {
-  meeting: Pick<Meeting, "id" | "state">;
+  meeting: Pick<Meeting, "id" | "state" | "workspaceId">;
   base: TranscriptRead;
   segments: LabelledSegment[];
   onClose: () => void;

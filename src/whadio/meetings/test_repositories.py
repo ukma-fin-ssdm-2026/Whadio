@@ -72,7 +72,7 @@ def test_unnamed_speaker_lookup_uses_only_current_transcript_revisions(
                     current_revision_id=revisions[-1],
                 )
             )
-            for index, (revision_id, name) in enumerate(zip(revisions, names, strict=True)):
+            for index, revision_id in enumerate(revisions):
                 session.add(
                     TranscriptRevision(
                         revision_id=revision_id,
@@ -84,6 +84,8 @@ def test_unnamed_speaker_lookup_uses_only_current_transcript_revisions(
                         edited_by_user_id=None,
                     )
                 )
+            await session.flush()
+            for revision_id, name in zip(revisions, names, strict=True):
                 session.add(Speaker(speaker_id=uuid4(), revision_id=revision_id, display_name=name))
             await session.flush()
             return meeting_id
