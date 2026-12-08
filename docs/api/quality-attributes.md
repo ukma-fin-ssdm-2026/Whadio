@@ -35,3 +35,5 @@ Whadio stores recordings, transcripts and notes of private meetings, so confiden
 ## AI Usage
 
 This document was prepared with the assistance of Claude Code (Claude Opus 5.5). The targets derive from the non-functional requirements in [`../requirements/requirements.md`](../requirements/requirements.md) and the Lab 4 task. The authors reviewed and edited the content, and the document is reviewed through a pull request before merging.
+
+Claude Code updated the MCP line for the failed-authentication limits of #89.

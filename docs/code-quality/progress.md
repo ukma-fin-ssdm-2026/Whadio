@@ -65,3 +65,5 @@ The original document was drafted with Claude Code (Claude Opus 5.5). OpenAI Cod
 test-plan evidence. Andrii Shalaiev checked the feature statuses and evidence against the code,
 test plan and CI artifact in pull request #255. Claude Code linked the
 published midterm demo video for #257.
+
+Claude Code updated the MCP row for the failed-authentication limits of #89.

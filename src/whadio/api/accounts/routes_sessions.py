@@ -3,8 +3,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Request, Response
 
 from ...accounts import enums
-from ...shared.errors import Failure, UseCaseError
-from ..composition import SignInAttempts, SignIns
+from ..composition import SignIns
 from ..core.errors import DOC_INVALID, DOC_MALFORMED, ErrorCode, error_responses
 from .auth import Bearer, Cookie, clear_session_cookie, set_session_cookie, user_read
 from .schemas import SessionKind, SessionRead, SignIn
@@ -34,23 +33,15 @@ router = APIRouter(tags=["accounts"])
     ),
 )
 async def sign_in(
-    payload: SignIn,
-    request: Request,
-    response: Response,
-    sign_ins: SignIns,
-    attempts: SignInAttempts,
+    payload: SignIn, request: Request, response: Response, sign_ins: SignIns
 ) -> SessionRead:
-    address = "" if request.client is None else request.client.host
-    now = datetime.now(UTC)
-    attempts.check(address, now)
-    try:
-        signed = await sign_ins.sign_in(
-            payload.email, payload.password, enums.SessionKind(payload.kind.value), now
-        )
-    except UseCaseError as error:
-        if error.code is Failure.INVALID_CREDENTIALS:
-            attempts.record(address, now)
-        raise
+    signed = await sign_ins.sign_in(
+        payload.email,
+        payload.password,
+        enums.SessionKind(payload.kind.value),
+        datetime.now(UTC),
+        address="" if request.client is None else request.client.host,
+    )
     if payload.kind is SessionKind.EXTENSION:
         return SessionRead(
             kind=payload.kind,

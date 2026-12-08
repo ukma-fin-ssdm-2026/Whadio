@@ -34,12 +34,14 @@ async def _signed_in_client(session: AsyncSession, user: User) -> AsyncGenerator
         yield client
 
 
-async def _mcp_key_works(
-    session: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch
-) -> bool:
-    request = Request(
-        {"type": "http", "headers": [(b"authorization", f"Bearer {secret}".encode())]}
-    )
+async def _mcp_answers(
+    session: AsyncSession,
+    authorization: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    attempts: FailedAttempts,
+) -> str:
+    headers = [] if authorization is None else [(b"authorization", authorization.encode())]
+    request = Request({"type": "http", "headers": headers, "client": ("203.0.113.7", 40000)})
     monkeypatch.setattr("whadio.api.mcp_server.get_http_request", lambda: request)
 
     class Transactions:
@@ -49,13 +51,25 @@ async def _mcp_key_works(
                 yield session
 
     try:
-        async with Client(
-            build_mcp_server(Transactions, FailedAttempts(30, timedelta(minutes=5)))
-        ) as client:
+        async with Client(build_mcp_server(Transactions, attempts)) as client:
             await client.call_tool("list_meetings")
-    except ToolError:
-        return False
-    return True
+    except ToolError as error:
+        return str(error)
+    return "ok"
+
+
+async def _mcp_key_works(
+    session: AsyncSession, secret: str, monkeypatch: pytest.MonkeyPatch
+) -> bool:
+    attempts = FailedAttempts(30, timedelta(minutes=5))
+    return await _mcp_answers(session, f"Bearer {secret}", monkeypatch, attempts) == "ok"
+
+
+async def _created_secret(session: AsyncSession) -> str:
+    user = await AsyncDatabase.add_account(session, uuid4().hex)
+    async with _signed_in_client(session, user) as client:
+        response = await client.post("/api/v1/users/me/mcp-keys", json={})
+    return McpKeyCreated.model_validate_json(response.content).secret
 
 
 def test_created_mcp_key_is_stored_only_as_a_hash(async_database: AsyncDatabase) -> None:
@@ -367,3 +381,84 @@ def test_extension_session_cannot_manage_mcp_keys(async_database: AsyncDatabase)
     status = async_database.run(scenario)
     # Assert
     assert status == 401
+
+
+def test_mcp_calls_past_the_failure_limit_are_refused_even_with_a_valid_key(
+    async_database: AsyncDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    attempts = FailedAttempts(2, timedelta(minutes=5))
+
+    async def scenario(session: AsyncSession) -> list[str]:
+        secret = await _created_secret(session)
+        wrong = f"Bearer {uuid4().hex}"
+        answers = [await _mcp_answers(session, wrong, monkeypatch, attempts) for _ in range(2)]
+        # Act
+        answers.append(await _mcp_answers(session, f"Bearer {secret}", monkeypatch, attempts))
+        return answers
+
+    answers = async_database.run(scenario)
+    # Assert
+    assert [answer.split(";")[0] for answer in answers] == [
+        "Authentication required",
+        "Authentication required",
+        "Too many failed authentications",
+    ]
+
+
+def test_valid_mcp_calls_do_not_count_toward_the_limit(
+    async_database: AsyncDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    attempts = FailedAttempts(2, timedelta(minutes=5))
+
+    async def scenario(session: AsyncSession) -> list[str]:
+        secret = await _created_secret(session)
+        # Act
+        return [
+            await _mcp_answers(session, f"Bearer {secret}", monkeypatch, attempts) for _ in range(3)
+        ]
+
+    answers = async_database.run(scenario)
+    # Assert
+    assert answers == ["ok", "ok", "ok"]
+
+
+def test_mcp_refusal_is_the_same_for_a_missing_unknown_revoked_or_expired_key(
+    async_database: AsyncDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    async def scenario(session: AsyncSession) -> set[str]:
+        user = await AsyncDatabase.add_account(session, uuid4().hex)
+        now = datetime.now(UTC)
+        revoked, expired = uuid4().hex, uuid4().hex
+        session.add_all(
+            McpKey(
+                mcp_key_id=uuid4(),
+                user_id=user.user_id,
+                key_hash=hashlib.sha256(secret.encode()).hexdigest(),
+                created_at=now - timedelta(days=2),
+                expires_at=expires_at,
+                revoked_at=revoked_at,
+            )
+            for secret, expires_at, revoked_at in (
+                (revoked, None, now),
+                (expired, now - timedelta(days=1), None),
+            )
+        )
+        await session.flush()
+        attempts = FailedAttempts(30, timedelta(minutes=5))
+        # Act
+        return {
+            await _mcp_answers(session, authorization, monkeypatch, attempts)
+            for authorization in (
+                None,
+                f"Bearer {uuid4().hex}",
+                f"Bearer {revoked}",
+                f"Bearer {expired}",
+            )
+        }
+
+    answers = async_database.run(scenario)
+    # Assert
+    assert answers == {"Authentication required"}

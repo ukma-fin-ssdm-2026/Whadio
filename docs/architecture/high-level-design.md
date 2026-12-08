@@ -313,7 +313,9 @@ The architecture leaves room for these changes without restructuring:
 
 - **Starting the GPU host on demand** when `transcription.requests` is not empty, since jobs already
   wait durably in the queue.
-- **More `web` instances** behind nginx, since `web` keeps no state in memory.
+- **More `web` instances** behind nginx, since `web` keeps no state in memory except the counts of
+  failed sign-ins and MCP authentications (#89). Each instance counts its own, so until those
+  counts move to PostgreSQL, `n` instances allow `n` times the configured limits.
 - **A separate GPU for `llm-runtime`** if note generation becomes the bottleneck: only its placement
   changes.
 - **Post-correction of low-confidence words** by the built-in model, using the workspace glossary,
@@ -328,3 +330,5 @@ This document and its diagrams were prepared and revised with the assistance of 
 Opus 5.5) with the later additions from OpenAI Codex. The architecture follows the decisions of the team's working session of 2026-09-24 and
 the architecture-lead decisions that followed it. The author reviewed and edited the content, and
 the document is reviewed through a pull request before merging.
+
+Claude Code noted the in-memory failure counts of #89 under section 9.

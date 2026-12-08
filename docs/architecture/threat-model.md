@@ -91,3 +91,5 @@ This threat model was prepared with the assistance of Codex (GPT-5.5), revised w
 OpenAI Codex updated the description of response timing for #189.
 
 Claude Code listed the requests that nginx rate-limits under R-24 for #470.
+
+Claude Code described the application's failed-authentication limits under R-01 for #89.

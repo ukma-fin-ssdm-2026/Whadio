@@ -539,8 +539,8 @@ def folder_service(session: Session) -> FolderService:
 Folders = Annotated[FolderService, Depends(folder_service)]
 
 
-def sign_in_service(session: Session) -> SignInService:
-    return SignInService(SessionRepository(session), Argon2PasswordHasher())
+def sign_in_service(session: Session, attempts: SignInAttempts) -> SignInService:
+    return SignInService(SessionRepository(session), Argon2PasswordHasher(), attempts)
 
 
 SignIns = Annotated[SignInService, Depends(sign_in_service)]

@@ -33,7 +33,7 @@ async def _identity(session: AsyncSession, attempts: FailedAttempts) -> UUID:
     address = "" if request.client is None else request.client.host
     now = datetime.now(UTC)
     try:
-        attempts.check(address, now)
+        attempts.attempt(address, now)
     except RateLimitError as error:
         raise ToolError(
             f"Too many failed authentications; retry in {error.retry_after} seconds"
@@ -45,8 +45,8 @@ async def _identity(session: AsyncSession, attempts: FailedAttempts) -> UUID:
         else None
     )
     if user is None:
-        attempts.record(address, now)
         raise ToolError("Authentication required")
+    attempts.forgive(address, now)
     return user.user_id
 
 
