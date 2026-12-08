@@ -33,7 +33,12 @@ from ...shared.database import (
     create_migration_engine,
 )
 from ...shared.errors import UseCaseError
-from ..composition import invitation_service, redemption_service, registration_service
+from ..composition import (
+    invitation_service,
+    outbox_invitation_mail,
+    redemption_service,
+    registration_service,
+)
 from .test_routes_redemption import PASSWORD, issue
 
 pytestmark = pytest.mark.slow
@@ -254,6 +259,7 @@ def test_register_and_cancel_serialize_without_partial_account_creation(
                                         ObservedMembershipRepository(session, attempted)
                                     ),
                                     AuditWriter(session),
+                                    outbox_invitation_mail(session),
                                 )
                             )
                             await invitations.cancel(

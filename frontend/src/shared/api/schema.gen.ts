@@ -3729,7 +3729,7 @@ export interface operations {
                     "application/json": components["schemas"]["InvitationCreated"];
                 };
             };
-            /** @description The invitation and its one-time link */
+            /** @description The invitation and, on an invite-only instance, its one-time link */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -3801,7 +3801,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description `INTEGRATION_UNAVAILABLE`: public URL is unset or verified-mode email delivery is unavailable */
+            /** @description `INTEGRATION_UNAVAILABLE`: public URL is unset */
             503: {
                 headers: {
                     [name: string]: unknown;
