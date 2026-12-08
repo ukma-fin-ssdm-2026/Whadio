@@ -225,7 +225,9 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
 
         await _watch_consumer_cancel(channel, on_consumer_cancelled)
         consumer = _JobConsumer(jobs, on_message, options, in_flight)
-        gate = ConsumeGate(consumer, (Standby(),) if options.standby else ())
+        gate = ConsumeGate(
+            consumer, (Standby(),) if options.standby else (), deadline=broker.timeout
+        )
         deciding: asyncio.Task[None] | None = None
         cancelling: asyncio.Task[None] | None = None
         try:
