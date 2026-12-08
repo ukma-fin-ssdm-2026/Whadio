@@ -326,7 +326,10 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 - **Errors:**
   - `401 INVALID_CREDENTIALS`: unknown address or wrong password. The error never says which,
     so it cannot be used to find accounts.
-  - `429 RATE_LIMITED`: too many attempts from this IP address.
+  - `429 RATE_LIMITED`: this address failed to sign in `WHADIO_SIGN_IN_ATTEMPT_LIMIT` times
+    (10) in the last `WHADIO_SIGN_IN_ATTEMPT_WINDOW_SECONDS` (900); `Retry-After` says when
+    the oldest of those failures stops counting. The correct password is refused too while the
+    address is limited, and other addresses are not affected.
 
 #### `DELETE /sessions/current` · Sign out
 
@@ -1333,7 +1336,11 @@ The MCP server at `/mcp/` exposes four read-only tools: `list_meetings`, `search
 The tools act as the owner of the presented MCP key and read through Access Policy, so a
 restricted meeting stays invisible to an assistant (FR-044). Keys are issued and revoked through
 the browser-authenticated REST API, stored only as SHA-256 hashes, and checked on every MCP call.
-Revoked and expired keys are refused.
+Revoked and expired keys are refused. After `WHADIO_MCP_ATTEMPT_LIMIT` (30) failed
+authentications from one address within `WHADIO_MCP_ATTEMPT_WINDOW_SECONDS` (300), every call
+from that address is refused until the oldest failure leaves the window, with the same message
+whether a key was missing, unknown, revoked or expired. The counts live in the web process's
+memory, which suits the single `web` process of the reference deployment.
 
 Generating the server from the OpenAPI specification (`FastMCP.from_fastapi`) was rejected for
 two reasons:

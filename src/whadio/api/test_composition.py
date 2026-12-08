@@ -25,6 +25,7 @@ from conftest import BUILT_IN_LLM, AsyncDatabase
 from ..access_policy.contracts import MeetingScope
 from ..access_policy.repositories import AccessRepository
 from ..access_policy.services import AccessCollaborators, AccessPolicy, AccessService, ContentPath
+from ..accounts.attempts import FailedAttempts
 from ..accounts.contracts import UserProfile
 from ..accounts.enums import LlmProvider, NotesTemplate, SessionKind, WorkspaceRole
 from ..accounts.models import McpKey, Session, User, Workspace, WorkspaceMembership
@@ -2336,7 +2337,9 @@ def test_mcp_tool_hides_restricted_meeting_from_key_owner(
                     async with unit.session.begin_nested():
                         yield unit.session
 
-            async with Client(build_mcp_server(Transactions)) as client:
+            async with Client(
+                build_mcp_server(Transactions, FailedAttempts(30, timedelta(minutes=5)))
+            ) as client:
                 # Act
                 with pytest.raises(ToolError, match="NOT_FOUND"):
                     await client.call_tool("get_transcript", {"meeting_id": str(unit.meeting)})
@@ -2375,7 +2378,9 @@ def test_mcp_rejects_revoked_key(
                     async with unit.session.begin_nested():
                         yield unit.session
 
-            async with Client(build_mcp_server(Transactions)) as client:
+            async with Client(
+                build_mcp_server(Transactions, FailedAttempts(30, timedelta(minutes=5)))
+            ) as client:
                 # Act
                 with pytest.raises(ToolError, match="Authentication required") as failure:
                     await client.call_tool("get_notes", {"meeting_id": str(unit.meeting)})

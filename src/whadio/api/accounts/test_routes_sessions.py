@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from conftest import AsyncDatabase
 
 from ..core.errors import ErrorResponse
+from ..settings import WebSettings
 from .schemas import SessionRead
 
 pytestmark = pytest.mark.slow
@@ -157,3 +158,30 @@ def test_sign_in_with_an_invalid_address_is_a_validation_error(
 
 def error_code(response: Response) -> str:
     return ErrorResponse.model_validate_json(response.content).error.code
+
+
+def test_sign_ins_past_the_failure_limit_answer_429_even_with_the_right_password(
+    async_database: AsyncDatabase,
+) -> None:
+    # Arrange
+    settings = WebSettings.model_validate(
+        {"sign_in_attempt_limit": 2, "sign_in_attempt_window_seconds": 60}
+    )
+
+    async def scenario(session: AsyncSession) -> tuple[int, str, bool]:
+        user = await AsyncDatabase.add_account(session, PASSWORD)
+        async with AsyncDatabase.api_client(session, web_settings=settings) as client:
+            for _ in range(2):
+                await client.post(
+                    "/api/v1/sessions", json={"email": user.email, "password": uuid4().hex}
+                )
+            # Act
+            response = await client.post(
+                "/api/v1/sessions", json={"email": user.email, "password": PASSWORD}
+            )
+            body = ErrorResponse.model_validate_json(response.content)
+            return response.status_code, body.error.code, "retry-after" in response.headers
+
+    status, code, retry_after = async_database.run(scenario)
+    # Assert
+    assert (status, code, retry_after) == (429, "RATE_LIMITED", True)

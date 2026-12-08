@@ -14,6 +14,7 @@ from starlette.requests import Request
 
 from conftest import AsyncDatabase
 
+from ...accounts.attempts import FailedAttempts
 from ...accounts.enums import SessionKind
 from ...accounts.models import McpKey, User
 from ...audit.enums import AuditAction
@@ -48,7 +49,9 @@ async def _mcp_key_works(
                 yield session
 
     try:
-        async with Client(build_mcp_server(Transactions)) as client:
+        async with Client(
+            build_mcp_server(Transactions, FailedAttempts(30, timedelta(minutes=5)))
+        ) as client:
             await client.call_tool("list_meetings")
     except ToolError:
         return False
