@@ -4,6 +4,56 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2026-12-08
+
+### Added
+
+- Run the GPU host behind SSH tunnels that the VM restricts ([#477](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/477))
+
+## [0.32.0] - 2026-12-08
+
+### Added
+
+- Show recording upload progress ([#465](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/465))
+- Mark meetings with unnamed speakers ([#464](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/464))
+
+## [0.31.0] - 2026-12-08
+
+### Added
+
+- Rate-limit failed sign-ins and MCP authentications per address ([#483](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/483))
+- Email invitations in verified mode ([#474](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/474))
+- Seek recording from transcript ([#463](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/463))
+
+## [0.30.0] - 2026-12-08
+
+### Added
+
+- Renew an invitation link when the outbox mails it ([#473](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/473))
+
+## [0.29.0] - 2026-12-08
+
+### Added
+
+- Improve workspace folder navigation ([#459](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/459))
+
+## [0.28.0] - 2026-12-08
+
+### Added
+
+- Rate-limit link and invitation requests per address in nginx ([#471](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/471))
+- Add manual theme switching ([#462](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/462))
+
+### Fixed
+
+- Hide transcript controls while pending ([#466](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/466))
+
+## [0.27.0] - 2026-12-08
+
+### Added
+
+- Show context meetings for notes ([#442](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/442))
+
 ## [0.26.1] - 2026-12-08
 
 ### Fixed

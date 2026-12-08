@@ -20,7 +20,7 @@ const PLANNING_FOLDER: Schemas["FolderRead"] = {
 };
 const FOLDERS = [DEFAULT_FOLDER, PLANNING_FOLDER];
 
-function renderFolders(role: Schemas["Role"] = "owner") {
+function renderFolders(role: Schemas["Role"] = "owner", visibleFolders?: Schemas["FolderRead"][]) {
   return renderWithProviders(
     <WorkspaceFolders
       workspaceId="workspace"
@@ -28,10 +28,23 @@ function renderFolders(role: Schemas["Role"] = "owner") {
       folders={FOLDERS}
       selectedFolderId={null}
       loading={false}
+      {...(visibleFolders === undefined ? {} : { visibleFolders })}
       onSelect={() => {}}
     />,
   );
 }
+
+test("a folder picker shows only the visible folders", () => {
+  // Arrange
+  const visibleFolders = [PLANNING_FOLDER];
+
+  // Act
+  renderFolders("owner", visibleFolders);
+
+  // Assert
+  expect(screen.getByRole("button", { name: /Planning 2 meetings/ })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /General 3 meetings/ })).not.toBeInTheDocument();
+});
 
 async function openPlanningMenu() {
   const user = renderFolders().user;

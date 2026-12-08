@@ -36,6 +36,7 @@ class FakeMeetingRepository:
         self.term_rows: dict[UUID, GlossaryTerm] = {}
         self.note_rows: list[Note] = []
         self.removed: list[UUID] = []
+        self.unnamed_meetings: set[UUID] = set()
 
     async def scope(self, meeting_id: UUID, *, lock: bool = False) -> MeetingScope:
         del lock
@@ -129,7 +130,15 @@ class FakeMeetingRepository:
         raise NotImplementedError(workspace_id, folder_ids, grants)
 
     async def visible(self, filters: MeetingFilter, grants: Select[UUID]) -> list[Meeting]:
-        raise NotImplementedError(filters, grants)
+        del grants
+        return [
+            meeting
+            for meeting in self.meeting_rows.values()
+            if self.folder_rows[meeting.folder_id].workspace_id == filters.workspace_id
+        ]
+
+    async def unnamed_speaker_meetings(self, meeting_ids: list[UUID]) -> set[UUID]:
+        return self.unnamed_meetings.intersection(meeting_ids)
 
     async def version(self, meeting_id: UUID, revision_id: UUID | None = None) -> TranscriptVersion:
         raise NotImplementedError(meeting_id, revision_id)
@@ -477,6 +486,27 @@ def test_member_cannot_delete_someone_elses_meeting() -> None:
     failure = refusal(unit.meetings.delete(unit.member, unit.meeting, NOW))
     # Assert
     assert failure is Failure.INSUFFICIENT_ROLE
+
+
+# --- Listing meetings ---
+
+
+def test_meeting_entries_mark_only_meetings_with_unnamed_speakers() -> None:
+    # Arrange
+    unit = team()
+    named = asyncio.run(unit.meetings.create(unit.owner, unit.workspace, recording(), NOW))
+    unit.repository.unnamed_meetings.add(unit.meeting)
+
+    # Act
+    entries = asyncio.run(
+        unit.meetings.list_meeting_entries(unit.member, MeetingFilter(unit.workspace))
+    )
+
+    # Assert
+    assert {entry.meeting.meeting_id: entry.has_unnamed_speakers for entry in entries} == {
+        unit.meeting: True,
+        named.meeting_id: False,
+    }
 
 
 # --- Folders ---

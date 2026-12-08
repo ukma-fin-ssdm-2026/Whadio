@@ -54,6 +54,15 @@ def asr_worker() -> None:
     main()
 
 
+@app.command(
+    help="Download the models the ASR worker is configured to load into the Hugging Face cache."
+)
+def asr_models() -> None:
+    from .workers.asr.downloads import download_models
+
+    download_models()
+
+
 @app.command(help="Write meeting notes for the jobs of the notes queue.")
 def notes_worker() -> None:
     from .workers.notes.main import main

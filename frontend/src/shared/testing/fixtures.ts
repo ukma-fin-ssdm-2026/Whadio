@@ -59,6 +59,7 @@ export function meetingSummary(
     source_type: "extension",
     duration_seconds: 5,
     access_mode: "workspace",
+    has_unnamed_speakers: false,
     ...changes,
   };
 }

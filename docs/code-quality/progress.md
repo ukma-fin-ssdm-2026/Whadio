@@ -4,7 +4,7 @@ State on 2026-11-01 at `main` commit `46af4d7`, for the midterm evaluation.
 
 ## Try the current product
 
-The public instance runs at <https://app.whadio.com>, in `invite-only` mode; its deployment is
+The public instance runs at <https://app.whadio.com>, in `verified` mode; its deployment is
 tracked in [#182](https://github.com/ukma-fin-ssdm-2026/Whadio/issues/182). The current product
 can also be run locally with the [README setup](../../README.md#development), and recordings are
 processed after starting the [workers](../../README.md#running-the-workers). The
@@ -32,7 +32,7 @@ ASR, and an optional Ollama profile supplies the built-in notes model.
 | Meetings and organisation | Meeting lists, name/date filters, rename, delete, playback, folders with restore, glossary CRUD, transcript revisions and speaker renaming; notes context from the folder's other readable meetings | Meeting rename, move and delete, folder and glossary management, transcript editing and speaker renaming are API-only; the SPA does not show which meetings were used as context; notes regeneration is deliberately refused for the MVP |
 | Access and sharing | Workspace and restricted access, explicit grants, shares, access requests and decisions, recipient content views, redacted speaker labels, authorization shared by HTTP and MCP | Sharing and access management have no SPA screens |
 | Notes and export | Notes rendered safely as Markdown; current/original transcript export to Markdown or VTT; notes export to Markdown | Workspace-specific provider-key management is designed but not implemented; editable notes are out of scope |
-| MCP | Personal keys shown once and stored hashed; meeting search/list, transcript and notes tools enforce the same access policy | Authentication rate limiting remains a tracked security follow-up |
+| MCP | Personal keys shown once and stored hashed; meeting search/list, transcript and notes tools enforce the same access policy | Failed authentications are rate-limited per client address, in the web process's memory |
 | Retention and notifications | Recording expiry and deletion, deletion warnings, processing outcome notices, transactional notification outbox and SMTP delivery; expired registration, invitation and reset-link cleanup | No SMTP relay means notices remain unsent by design in `invite-only` mode |
 | Administration | Admin permission CLI; API job list and aggregate metrics with no meeting content | No administrator SPA dashboard; host/model telemetry is not collected |
 | Web SPA | Sign-in/out, workspace and all-meeting libraries, filters in the URL, upload, processing-state polling, playback, notes, transcript revision viewing and search, export, workspace defaults and MCP key management | The account, workspace creation and deletion, membership, meeting rename, move and delete, transcript editing, folder, glossary, sharing, access and administrator surfaces listed above remain API-only |
@@ -65,3 +65,5 @@ The original document was drafted with Claude Code (Claude Opus 5.5). OpenAI Cod
 test-plan evidence. Andrii Shalaiev checked the feature statuses and evidence against the code,
 test plan and CI artifact in pull request #255. Claude Code linked the
 published midterm demo video for #257.
+
+Claude Code updated the MCP row for the failed-authentication limits of #89.

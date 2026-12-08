@@ -166,7 +166,10 @@ def test_processing_failure_is_visible_and_cleared_on_retry(
                 ),
             )
             failed = meeting_read(
-                await unit.meetings.get(unit.owner, unit.meeting), unit.workspace, is_edited=False
+                await unit.meetings.get(unit.owner, unit.meeting),
+                unit.workspace,
+                is_edited=False,
+                has_unnamed_speakers=False,
             )
             await unit.meetings.save_processing_state(
                 unit.meeting, ProcessingUpdate(ProcessingState.QUEUED)

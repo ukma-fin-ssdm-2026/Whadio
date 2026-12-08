@@ -16,6 +16,8 @@ from .models import (
     TranscriptSegment,
 )
 
+UNNAMED_SPEAKER_PREFIX = "Speaker "
+
 
 @dataclass(frozen=True)
 class EvictionNotice:
@@ -55,6 +57,12 @@ class TranscriptVersion:
     is_edited: bool
     speakers: list[Speaker]
     segments: list[TranscriptSegment]
+
+    @property
+    def has_unnamed_speakers(self) -> bool:
+        return any(
+            speaker.display_name.startswith(UNNAMED_SPEAKER_PREFIX) for speaker in self.speakers
+        )
 
 
 @dataclass(frozen=True)

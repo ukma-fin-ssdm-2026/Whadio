@@ -1,7 +1,6 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
-import { apiClient } from "@/shared/api/client";
 import type { NoteRead } from "@/shared/api/types";
 import {
   errorBody,
@@ -24,6 +23,7 @@ import {
   useUpdateMeeting,
   useUploadMeeting,
 } from "./meetings";
+import { buildRecordingUploadForm } from "./upload";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -38,10 +38,6 @@ function serveUpload() {
     ),
   );
 }
-
-// jsdom's FormData does not survive Node's Request, so the body is read before serialisation;
-// shared/api/body.test.ts covers the form itself.
-const sentBody = (post: { mock: { calls: unknown[][] } }) => post.mock.calls[0]?.[1];
 
 function renderUpload() {
   const queryClient = createTestQueryClient();
@@ -262,30 +258,20 @@ test.for([
   },
 );
 
-test("an upload trims the name", async () => {
+test("the recording form trims its name", () => {
   // Arrange
-  serveUpload();
-  const post = vi.spyOn(apiClient, "POST");
-  const { result } = renderUpload();
-
-  // Act
-  await result.current.mutateAsync({ file: RECORDING, name: "  Standup  " });
+  const form = buildRecordingUploadForm(RECORDING, "  Standup  ");
 
   // Assert
-  expect(sentBody(post)).toMatchObject({ body: { file: RECORDING, name: "Standup" } });
+  expect(form.get("name")).toBe("Standup");
 });
 
-test("an upload leaves out a blank name", async () => {
+test("the recording form leaves out a blank name", () => {
   // Arrange
-  serveUpload();
-  const post = vi.spyOn(apiClient, "POST");
-  const { result } = renderUpload();
-
-  // Act
-  await result.current.mutateAsync({ file: RECORDING, name: "   " });
+  const form = buildRecordingUploadForm(RECORDING, "   ");
 
   // Assert
-  expect(sentBody(post)).toMatchObject({ body: { name: undefined } });
+  expect(form.has("name")).toBe(false);
 });
 
 test("an upload returns the new meeting", async () => {
@@ -518,7 +504,7 @@ test("a deletion marks its workspace's folders for a refetch", async () => {
   expect(isInvalidated(queryClient, folderQueries.list("workspace").queryKey)).toBe(true);
 });
 
-const PROCESSED = { id: "meeting", state: "processed" } as const;
+const PROCESSED = { id: "meeting", state: "processed", workspaceId: "workspace" } as const;
 const CURRENT = meetingQueries.transcript(PROCESSED, null).queryKey;
 const ORIGINAL = meetingQueries.transcript(PROCESSED, "revision").queryKey;
 const RECORDING_LINK = meetingQueries.recording({
@@ -592,6 +578,19 @@ test("a saved revision marks the meeting for a refetch", async () => {
 
   // Assert
   expect(isInvalidated(queryClient, meetingQueries.detail("meeting").queryKey)).toBe(true);
+});
+
+test("a saved revision marks only its workspace's meeting lists for a refetch", async () => {
+  // Arrange
+  const workspaceList = meetingQueries.latest("workspace").queryKey;
+  const otherWorkspaceList = meetingQueries.latest("other").queryKey;
+
+  // Act
+  const queryClient = await editTranscript();
+
+  // Assert
+  expect(isInvalidated(queryClient, workspaceList)).toBe(true);
+  expect(isInvalidated(queryClient, otherWorkspaceList)).toBe(false);
 });
 
 test("a saved revision leaves the recording link alone", async () => {

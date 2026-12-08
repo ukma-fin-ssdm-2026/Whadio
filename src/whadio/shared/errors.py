@@ -40,6 +40,7 @@ class Failure(StrEnum):
     CAPTURE_CLOSED = "CAPTURE_CLOSED"
     MISSING_CHUNKS = "MISSING_CHUNKS"
     EMPTY_CAPTURE = "EMPTY_CAPTURE"
+    RATE_LIMITED = "RATE_LIMITED"
 
 
 class UseCaseError(Exception):

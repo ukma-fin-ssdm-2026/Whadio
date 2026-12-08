@@ -64,7 +64,9 @@ No SMTP relay is required in `invite-only` mode. To use verified registration, u
 the SMTP settings before changing `WHADIO_REGISTRATION_MODE=verified`. For a local Ollama model,
 change the notes provider settings and add `ollama` to `COMPOSE_PROFILES`; for NVIDIA-accelerated
 ASR also set `COMPOSE_FILE=compose.yaml:compose.cuda.yaml` (`;` instead of `:` on Windows). The ASR
-worker otherwise uses the CPU image and does not start Ollama. Update with `git pull`, then repeat
+worker otherwise uses the CPU image and does not start Ollama. To move the workers to a GPU host
+that reaches the main host through SSH tunnels, follow
+[GPU host of the public instance](docs/operations/gpu-host.md). Update with `git pull`, then repeat
 the `docker compose up --detach --build --wait` command; volumes preserve application data.
 
 The template starts the bundled SeaweedFS through the `storage` profile. To use AWS S3 or another
@@ -110,8 +112,8 @@ browser then resolves the same storage host used to sign links for the Compose A
 
 ### Try Whadio
 
-The public instance runs at <https://app.whadio.com>, in `invite-only` mode: an account needs an
-invitation or a registration link from the operator. Unlike the built-in default, this instance
+The public instance runs at <https://app.whadio.com>, in `verified` mode: anyone can create an
+account there through an emailed link. Unlike the built-in default, this instance
 writes notes with Claude, so it sends transcripts, with their context meetings, to Anthropic
 (FR-022). [Public instance on Google Cloud](docs/operations/public-instance.md) describes how it
 runs.
@@ -190,7 +192,7 @@ The command prints a single-use link valid for 24 hours. Hand it to its intended
 privately; issuing another link for the same address invalidates the earlier one. Only the token's
 hash is stored. An existing account is refused; use `whadio links password-reset` to recover it.
 
-The registration page is not available yet. To redeem the link through the API, take the
+The link opens the web app's registration page. To redeem it through the API instead, take the
 registration ID from `/registrations/<id>` and the token from `#token=<token>`, then send:
 
 ```bash
@@ -220,9 +222,8 @@ uv run whadio links password-reset --email person@example.com
 ```
 
 The reset link is single-use and valid for one hour, in either registration mode. Reissuing it
-invalidates the previous link. The SPA has no reset page yet
-([#189](https://github.com/ukma-fin-ssdm-2026/Whadio/issues/189)). To redeem the link
-through the API, take the reset ID from `/password-resets/<id>` and the token from
+invalidates the previous link. The link opens the web app's reset page. To redeem it through the
+API instead, take the reset ID from `/password-resets/<id>` and the token from
 `#token=<token>`, then send:
 
 ```bash
@@ -292,10 +293,9 @@ take jobs from RabbitMQ and publish their results to `processing.results`.
   NVIDIA Container Toolkit is required) at `127.0.0.1:11434` and pulls the model `.env` names into
   the `llm-models` volume; `task llm:logs` follows it. The notes worker in Compose reaches it as
   `http://llm-runtime:11434`; a worker run with `uv run whadio notes-worker` uses
-  `WHADIO_NOTES__LLM__BASE_URL`, `http://localhost:11434` by default. With Ollama on a separate
-  GPU host, set `OLLAMA_ADDRESS` there to its private-network address, and `LLM_RUNTIME_URL` on
-  the main host to `http://<that address>:11434`. See
-  [ADR-007](docs/architecture/decisions/ADR-007.md).
+  `WHADIO_NOTES__LLM__BASE_URL`, `http://localhost:11434` by default. See
+  [ADR-007](docs/architecture/decisions/ADR-007.md). To run both workers and Ollama on a separate
+  GPU host, follow [GPU host of the public instance](docs/operations/gpu-host.md).
 - Without an NVIDIA GPU, write notes with Claude instead: switch to the Anthropic lines of
   `.env.example`, with `WHADIO_NOTES__LLM__PROVIDER=anthropic`, a Claude model and
   `WHADIO_NOTES__LLM__API_KEY`. Transcripts then leave the deployment for the Anthropic API, and
@@ -392,6 +392,8 @@ Validation evidence is maintained in [`/docs/validation/`](docs/validation/).
   app.whadio.com is built from scratch, updated, backed up and renewed
 - [Automatic deploys of the public instance](docs/operations/automatic-deploys.md) — how each
   commit of `main` reaches the instance, how it rolls back, and how the deploys are set up
+- [GPU host of the public instance](docs/operations/gpu-host.md) — how a PC runs the workers
+  behind SSH tunnels that it opens, while the VM's workers stand by
 
 ### Labs Index
 

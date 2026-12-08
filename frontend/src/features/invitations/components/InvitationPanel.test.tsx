@@ -135,6 +135,25 @@ test("loads and cancels an invitation on a later page", async () => {
   await waitFor(() => expect(cancelled).toEqual([older.id]));
 });
 
+test("says an invitation without a link will be delivered by email", async () => {
+  // Arrange
+  serve([]);
+  server.use(
+    http.post("/api/v1/workspaces/{workspace_id}/invitations", ({ response }) =>
+      response(201).json({ ...INVITATION, link: null }),
+    ),
+  );
+  const { user } = renderWithProviders(<InvitationPanel workspaceId="workspace" />);
+  await user.click(await screen.findByRole("button", { name: "Invite person" }));
+  await user.type(screen.getByLabelText(/^Email address/), INVITATION.email);
+
+  // Act
+  await user.click(screen.getByRole("button", { name: "Invite" }));
+
+  // Assert
+  expect(await screen.findByText("The invitation will be delivered by email.")).toBeInTheDocument();
+});
+
 test("creating an invitation refreshes the pending list", async () => {
   // Arrange
   let items: Schemas["InvitationRead"][] = [];

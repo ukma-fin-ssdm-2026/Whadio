@@ -1,0 +1,6 @@
+# A GPU host without an NVIDIA GPU: Ollama runs on the CPU. Apply after compose.gpu-host.yaml.
+
+services:
+  llm-runtime:
+    # Compose appends to a device list, so only a reset removes compose.yaml's reservation.
+    deploy: !reset {}

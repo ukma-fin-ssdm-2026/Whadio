@@ -55,6 +55,12 @@ class TermUpdate:
 
 
 @dataclass(frozen=True)
+class MeetingListing:
+    meeting: Meeting
+    has_unnamed_speakers: bool
+
+
+@dataclass(frozen=True)
 class MeetingChanges:
     name: str | None = None
     folder_id: UUID | None = None
@@ -180,6 +186,15 @@ class MeetingService:
     async def list_meetings(self, actor_id: UUID, filters: MeetingFilter) -> list[Meeting]:
         await self._policy.workspace_role(filters.workspace_id, actor_id)
         return await self._repository.visible(filters, self._policy.granted_meetings(actor_id))
+
+    async def list_meeting_entries(
+        self, actor_id: UUID, filters: MeetingFilter
+    ) -> list[MeetingListing]:
+        meetings = await self.list_meetings(actor_id, filters)
+        unnamed = await self._repository.unnamed_speaker_meetings(
+            [meeting.meeting_id for meeting in meetings]
+        )
+        return [MeetingListing(meeting, meeting.meeting_id in unnamed) for meeting in meetings]
 
     async def update(
         self,

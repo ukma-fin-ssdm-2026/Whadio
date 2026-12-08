@@ -10,8 +10,17 @@ from ..audit.services import InvitationCancelled, MemberInvited
 from ..shared.errors import Failure, RateLimitError, UseCaseError
 from ..shared.pagination import ListWindow
 from .enums import InvitationRole, InvitationStatus, RegistrationMode, WorkspaceRole
-from .repositories import InvitationIssue, InvitationWindow, WorkspaceInvitation
-from .services import INVITATION_LIFETIME, InvitationRequest, InvitationService
+from .repositories import InvitationIssue, InvitationNames, InvitationWindow, WorkspaceInvitation
+from .services import (
+    INVITATION_LIFETIME,
+    InvitationMail,
+    InvitationRenewal,
+    InvitationRequest,
+    InvitationService,
+    IssuedInvitation,
+    RenewedInvitation,
+)
+from .tokens import generated_token_hash
 
 NOW = datetime(2026, 10, 30, 12, 0, tzinfo=UTC)
 
@@ -122,18 +131,26 @@ class Audit:
         self.events.append(event)
 
 
+class MailQueue:
+    def __init__(self) -> None:
+        self.reserved: list[InvitationMail] = []
+
+    async def reserve(self, mail: InvitationMail) -> None:
+        self.reserved.append(mail)
+
+
 def test_invitation_secret_is_stored_only_as_a_hash() -> None:
     # Arrange
     invitations, audit = Invitations(), Audit()
     actor_id, workspace_id = uuid4(), uuid4()
 
     async def scenario() -> tuple[
-        str,
+        str | None,
         str | None,
         str | None,
         list[MemberInvited | InvitationCancelled],
     ]:
-        issued = await InvitationService(invitations, Memberships(), audit).invite(
+        issued = await InvitationService(invitations, Memberships(), audit, MailQueue()).invite(
             actor_id,
             workspace_id,
             InvitationRequest(
@@ -147,7 +164,7 @@ def test_invitation_secret_is_stored_only_as_a_hash() -> None:
     token, stored_hash, email, events = asyncio.run(scenario())
     # Assert
     assert (
-        stored_hash == hashlib.sha256(token.encode()).hexdigest(),
+        token is not None and stored_hash == hashlib.sha256(token.encode()).hexdigest(),
         stored_hash != token,
         email,
         events,
@@ -173,7 +190,7 @@ def test_verified_mode_cooldown_has_retry_after_and_does_not_issue() -> None:
     invitations.latest = NOW - timedelta(hours=2)
 
     async def scenario() -> None:
-        await InvitationService(invitations, Memberships(), Audit()).invite(
+        await InvitationService(invitations, Memberships(), Audit(), MailQueue()).invite(
             uuid4(),
             uuid4(),
             InvitationRequest("new@example.com", InvitationRole.MEMBER, RegistrationMode.VERIFIED),
@@ -195,7 +212,7 @@ def test_member_cannot_list_invitations() -> None:
     # Arrange
     async def scenario() -> None:
         await InvitationService(
-            Invitations(), Memberships(WorkspaceRole.MEMBER), Audit()
+            Invitations(), Memberships(WorkspaceRole.MEMBER), Audit(), MailQueue()
         ).list_pending(uuid4(), uuid4(), ListWindow(21, None))
 
     # Act
@@ -211,7 +228,7 @@ def test_repeated_cancellation_is_rejected_without_audit() -> None:
     invitations.cancelled_pending = False
 
     async def scenario() -> None:
-        await InvitationService(invitations, Memberships(), audit).cancel(
+        await InvitationService(invitations, Memberships(), audit, MailQueue()).cancel(
             uuid4(), uuid4(), invitations.invitation.invitation_id, NOW
         )
 
@@ -259,7 +276,6 @@ def test_invitation_expiry_boundary(offset: int) -> None:
         (True, True, 20, Failure.PERSONAL_WORKSPACE),
         (False, True, 20, Failure.ALREADY_MEMBER),
         (False, False, 20, Failure.INVITATION_LIMIT),
-        (False, False, 0, Failure.INTEGRATION_UNAVAILABLE),
     ],
 )
 def test_invitation_checks_preserve_documented_order(
@@ -272,7 +288,7 @@ def test_invitation_checks_preserve_documented_order(
     invitations.window = InvitationWindow(count, NOW)
 
     async def scenario() -> None:
-        await InvitationService(invitations, Memberships(), audit).invite(
+        await InvitationService(invitations, Memberships(), audit, MailQueue()).invite(
             uuid4(),
             uuid4(),
             InvitationRequest("new@example.com", InvitationRole.MEMBER, RegistrationMode.VERIFIED),
@@ -284,3 +300,153 @@ def test_invitation_checks_preserve_documented_order(
         asyncio.run(scenario())
     # Assert
     assert (failure.value.code, invitations.issued_hash, audit.events) == (expected, None, [])
+
+
+ACTOR_ID, WORKSPACE_ID = uuid4(), uuid4()
+
+
+def invite_in(
+    mode: RegistrationMode, invitations: Invitations, mail: MailQueue, audit: Audit
+) -> IssuedInvitation:
+    return asyncio.run(
+        InvitationService(invitations, Memberships(), audit, mail).invite(
+            ACTOR_ID,
+            WORKSPACE_ID,
+            InvitationRequest("new@example.com", InvitationRole.MEMBER, mode),
+            NOW,
+        )
+    )
+
+
+def test_verified_invitation_reserves_its_mail_for_the_issued_link() -> None:
+    # Arrange
+    invitations, mail = Invitations(), MailQueue()
+    # Act
+    invite_in(RegistrationMode.VERIFIED, invitations, mail, Audit())
+    # Assert
+    assert mail.reserved == [
+        InvitationMail(invitations.invitation.invitation_id, NOW, NOW + INVITATION_LIFETIME)
+    ]
+
+
+def test_verified_invitation_returns_no_link() -> None:
+    # Act
+    issued = invite_in(RegistrationMode.VERIFIED, Invitations(), MailQueue(), Audit())
+    # Assert
+    assert issued.url("https://whadio.example.com") is None
+
+
+def test_verified_invitation_is_stored_as_a_hash_and_audited() -> None:
+    # Arrange
+    invitations, audit = Invitations(), Audit()
+    # Act
+    invite_in(RegistrationMode.VERIFIED, invitations, MailQueue(), audit)
+    # Assert
+    assert (invitations.issued_hash is not None, audit.events) == (
+        True,
+        [
+            MemberInvited(
+                ACTOR_ID, WORKSPACE_ID, invitations.invitation.invitation_id, "Member", NOW
+            )
+        ],
+    )
+
+
+def test_invite_only_invitation_reserves_no_mail() -> None:
+    # Arrange
+    mail = MailQueue()
+    # Act
+    invite_in(RegistrationMode.INVITE_ONLY, Invitations(), mail, Audit())
+    # Assert
+    assert mail.reserved == []
+
+
+CURRENT = Invitations().invitation
+NAMES = InvitationNames("Product team", "Olena Koval")
+
+
+class InvitationTokens:
+    def __init__(
+        self, invitation: WorkspaceInvitation | None, names: InvitationNames | None = NAMES
+    ) -> None:
+        self.invitation: WorkspaceInvitation | None = invitation
+        self.found_names: InvitationNames | None = names
+        self.token_hash: str | None = None
+
+    async def lock(self, invitation_id: UUID) -> WorkspaceInvitation | None:
+        del invitation_id
+        return self.invitation
+
+    async def names(self, invitation_id: UUID) -> InvitationNames | None:
+        del invitation_id
+        return self.found_names
+
+    async def replace_token(self, invitation_id: UUID, token_hash: str) -> None:
+        del invitation_id
+        self.token_hash = token_hash
+
+
+def renew(tokens: InvitationTokens, now: datetime = NOW) -> RenewedInvitation | None:
+    return asyncio.run(InvitationRenewal(tokens).renew(CURRENT.invitation_id, NOW, now))
+
+
+def renewed_link(tokens: InvitationTokens) -> RenewedInvitation:
+    renewed = renew(tokens)
+    if renewed is None:
+        raise AssertionError("the current link was not renewed")
+    return renewed
+
+
+def test_renewed_invitation_link_goes_to_the_invited_address_with_its_names() -> None:
+    # Arrange
+    tokens = InvitationTokens(CURRENT)
+    # Act
+    renewed = renewed_link(tokens)
+    # Assert
+    assert (renewed.email, renewed.url("https://whadio.example.com/"), renewed.names) == (
+        "new@example.com",
+        f"https://whadio.example.com/invitations/{CURRENT.invitation_id}#token={renewed.token}",
+        NAMES,
+    )
+
+
+def test_invitation_renewal_stores_only_the_hash_of_the_new_token() -> None:
+    # Arrange
+    tokens = InvitationTokens(CURRENT)
+    # Act
+    renewed = renewed_link(tokens)
+    # Assert
+    assert tokens.token_hash == generated_token_hash(renewed.token)
+
+
+@pytest.mark.parametrize(
+    ("invitation", "renewed_at"),
+    [
+        pytest.param(None, NOW, id="deleted"),
+        pytest.param(replace(CURRENT, created_at=NOW + timedelta(hours=1)), NOW, id="issued-again"),
+        pytest.param(replace(CURRENT, status=InvitationStatus.CANCELLED), NOW, id="cancelled"),
+        pytest.param(replace(CURRENT, status=InvitationStatus.ACCEPTED), NOW, id="accepted"),
+        pytest.param(replace(CURRENT, status=InvitationStatus.DECLINED), NOW, id="declined"),
+        pytest.param(replace(CURRENT, inviter_role=WorkspaceRole.MEMBER), NOW, id="demoted"),
+        pytest.param(replace(CURRENT, inviter_role=None), NOW, id="inviter-left"),
+        pytest.param(CURRENT, CURRENT.expires_at, id="expired"),
+    ],
+)
+def test_invitation_renewal_refuses_a_link_that_can_no_longer_be_used(
+    invitation: WorkspaceInvitation | None, renewed_at: datetime
+) -> None:
+    # Arrange
+    tokens = InvitationTokens(invitation)
+    # Act
+    renewed = renew(tokens, renewed_at)
+    # Assert
+    assert (renewed, tokens.token_hash) == (None, None)
+
+
+def test_invitation_renewal_refuses_a_link_whose_names_are_gone() -> None:
+    # Arrange
+    tokens = InvitationTokens(CURRENT, names=None)
+    # Act
+    renewed = renew(tokens)
+    # Assert
+    assert (renewed, tokens.token_hash) == (None, None)

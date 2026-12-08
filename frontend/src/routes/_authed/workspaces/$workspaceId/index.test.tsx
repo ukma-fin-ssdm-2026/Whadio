@@ -3,14 +3,13 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "@/app/App";
 import { serveApi } from "@/app/testing";
-import { serializeBody } from "@/shared/api/body";
+import { buildRecordingUploadForm } from "@/features/meetings/api/upload";
 import { meetingRead, page, workspaceRead, workspaceSummary } from "@/shared/testing/fixtures";
 import { http, server } from "@/shared/testing/server";
 
-// Observe the multipart FormData before the Node request stream reaches MSW.
-vi.mock(import("@/shared/api/body"), { spy: true });
+vi.mock(import("@/features/meetings/api/upload"), { spy: true });
 
-afterEach(() => vi.mocked(serializeBody).mockClear());
+afterEach(() => vi.mocked(buildRecordingUploadForm).mockClear());
 
 const MEMBER_WORKSPACE = workspaceSummary({ my_role: "member" });
 const OTHER_WORKSPACE = workspaceSummary({
@@ -81,8 +80,8 @@ test.each([
   await waitFor(() => expect(window.location.pathname).toBe("/meetings/meeting"));
 
   // Assert
-  const form = vi.mocked(serializeBody).mock.results.at(-1)?.value;
-  expect(form instanceof FormData ? form.getAll("preset") : form).toEqual(sent);
+  const form = vi.mocked(buildRecordingUploadForm).mock.results.at(-1)?.value;
+  expect(form?.getAll("preset")).toEqual(sent);
 });
 
 test("reopening a cancelled upload starts at the workspace default again", async () => {

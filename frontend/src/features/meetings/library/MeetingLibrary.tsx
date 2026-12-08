@@ -1,7 +1,9 @@
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import {
   Alert,
+  Box,
   Button,
+  Chip,
   CircularProgress,
   FormControl,
   InputLabel,
@@ -38,6 +40,13 @@ const STATE_OPTIONS: { value: StateFilter; label: string }[] = [
   { value: "failed", label: "Failed" },
 ];
 
+function meetingSummary(meeting: Meeting, folderName?: (folderId: string) => string | undefined) {
+  const details = [formatDate(meeting.date), meeting.source];
+  if (!isProcessing(meeting)) details.push(meeting.duration);
+  if (folderName) details.push(folderName(meeting.folderId) ?? "Unknown folder");
+  return details.join(" · ");
+}
+
 interface MeetingLibraryProps {
   title: string;
   meetings: Meeting[];
@@ -56,6 +65,8 @@ interface MeetingLibraryProps {
   onMeeting: (id: string) => void;
   selectedMeetingId: string;
   footer?: ReactNode;
+  folderName?: (folderId: string) => string | undefined;
+  filtersBelowTitle?: boolean;
 }
 
 interface DateFilterProps {
@@ -109,6 +120,8 @@ export function MeetingLibrary({
   onMeeting,
   selectedMeetingId,
   footer,
+  folderName,
+  filtersBelowTitle = false,
 }: MeetingLibraryProps) {
   const visible = meetings.filter((meeting) => matchesStateFilter(meeting, stateFilter));
   const filtered = query.trim() !== "" || stateFilter !== "all" || from !== "" || to !== "";
@@ -122,8 +135,12 @@ export function MeetingLibrary({
     <Stack sx={{ gap: 1.5 }}>
       <SectionHeader
         title={title}
+        actionsBelowTitle={filtersBelowTitle}
         actions={
-          <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+          <Stack
+            direction="row"
+            sx={{ gap: 1, flexWrap: "wrap", width: filtersBelowTitle ? "100%" : undefined }}
+          >
             <TextField
               size="small"
               placeholder="Filter by name"
@@ -183,10 +200,26 @@ export function MeetingLibrary({
                 sx={{ gap: 2, py: 1.5 }}
               >
                 <ListItemText
-                  primary={meeting.title}
-                  secondary={`${formatDate(meeting.date)} · ${meeting.source}${
-                    isProcessing(meeting) ? "" : ` · ${meeting.duration}`
-                  }`}
+                  primary={
+                    <Stack component="span" direction="row" sx={{ alignItems: "center", gap: 1 }}>
+                      <Box
+                        component="span"
+                        sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {meeting.title}
+                      </Box>
+                      {meeting.hasUnnamedSpeakers && (
+                        <Chip
+                          component="span"
+                          label="Unnamed speakers"
+                          size="small"
+                          variant="outlined"
+                          sx={{ flexShrink: 0 }}
+                        />
+                      )}
+                    </Stack>
+                  }
+                  secondary={meetingSummary(meeting, folderName)}
                   slotProps={{ primary: { noWrap: true, variant: "subtitle1" } }}
                 />
                 <MeetingStateChip state={meeting.state} />

@@ -82,11 +82,14 @@ returns no content and the meeting is absent from the recorded context set.
 ### Scenario 3: GPU host failure
 
 > The GPU host stops in the middle of a transcription job. The web app keeps serving reads and
-> new uploads are accepted. After the host returns, the job is re-delivered and completes.
+> new uploads are accepted. The standby worker on the main host runs the job again and completes
+> it, even for the longest allowed recording, and the GPU host takes new jobs once it returns.
 > **Zero meetings lost.**
 
 **Verification:** chaos test: stop the GPU host during a running transcription job, check reads
-and a new upload succeed, restart the host, and confirm both jobs complete.
+and a new upload succeed, and upload a recording longer than 40 minutes, which runs over 4 hours on
+the main host's CPU. The standby completes all three jobs; then restart the host and confirm it
+takes the next job.
 
 **Covers:** NFR-014, NFR-015 · **Components:** Message broker, Object storage, Processing, Transcription pipeline
 

@@ -15,11 +15,11 @@ box "Main host" #F5F5F5
   database "PostgreSQL" as db
   database "Object storage" as store
   queue "Message broker" as mq
-  participant "Notes worker" as notes
 end box
 
 box "GPU host" #EEF3FA
   participant "ASR worker" as asr
+  participant "Notes worker" as notes
   participant "LLM runtime" as llm
 end box
 

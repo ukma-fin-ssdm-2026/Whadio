@@ -18,6 +18,8 @@ from ..accounts.models import (
     PasswordReset,
     PendingRegistration,
     Session,
+    User,
+    Workspace,
     WorkspaceMembership,
 )
 from ..accounts.password_resets import (
@@ -28,9 +30,11 @@ from ..accounts.password_resets import (
 from ..accounts.passwords import Argon2PasswordHasher
 from ..accounts.repositories import (
     InvitationIssue,
+    InvitationNames,
     InvitationRepository,
     RegistrationRepository,
     SessionRepository,
+    WorkspaceInvitation,
     WorkspaceRepository,
 )
 from ..accounts.reset_repository import PasswordResetRepository
@@ -39,6 +43,7 @@ from ..accounts.services import (
     RegistrationIssuer,
     RegistrationLink,
     RegistrationService,
+    RenewedInvitation,
     RenewedRegistration,
 )
 from ..accounts.tokens import generated_token_hash
@@ -48,12 +53,18 @@ from ..meetings.services import WorkspaceContent
 from ..notifications.fakes import InMemoryNotificationOutbox, RecordingMailSender
 from ..notifications.models import NotificationOutbox
 from ..notifications.repositories import NotificationOutboxRepository
-from ..notifications.services import AccountLinkMail, NotificationDrainer, Recipient
+from ..notifications.services import (
+    AccountLinkMail,
+    InvitationLinkMail,
+    NotificationDrainer,
+    Recipient,
+)
 from ..notifications.settings import NotificationSettings, OutboxSettings, SmtpSettings
 from ..notifications.smtp import IMailSender, OutgoingMail, SmtpMailSender
 from ..notifications.templates import (
     AccountLinkNotice,
     AppLinks,
+    InvitationLinkNotice,
     NoticeKind,
     PasswordResetNotice,
     RecordingDeletionWarning,
@@ -70,6 +81,7 @@ from .composition import (
     AccountRecipients,
     DeliveryTransactions,
     JobRecoveryJobs,
+    LinkRenewals,
     OutboxRetentionNotices,
     RegistrationCleanupJobs,
     RetentionTransactions,
@@ -147,6 +159,25 @@ class FixedRenewal[T]:
         return self._renewed
 
 
+def account_links(
+    *,
+    registration: RenewedRegistration | None = None,
+    reset: RenewedPasswordReset | None = None,
+    invitation: RenewedInvitation | None = None,
+    profiles: dict[UUID, UserProfile] | None = None,
+) -> AccountLinkRenewal:
+    return AccountLinkRenewal(
+        LinkRenewals(
+            FixedRenewal[RenewedRegistration](registration),
+            FixedRenewal[RenewedPasswordReset](reset),
+            FixedRenewal[RenewedInvitation](invitation),
+        ),
+        AccountRecipients(Profiles(profiles or {})),
+        PUBLIC_URL,
+        lambda: ISSUED_AT,
+    )
+
+
 def renewed(
     notice: AccountLinkNotice,
     *,
@@ -154,13 +185,7 @@ def renewed(
     reset: RenewedPasswordReset | None = None,
     profiles: dict[UUID, UserProfile] | None = None,
 ) -> AccountLinkMail | None:
-    links = AccountLinkRenewal(
-        FixedRenewal[RenewedRegistration](registration),
-        FixedRenewal[RenewedPasswordReset](reset),
-        AccountRecipients(Profiles(profiles or {})),
-        PUBLIC_URL,
-        lambda: ISSUED_AT,
-    )
+    links = account_links(registration=registration, reset=reset, profiles=profiles)
     return asyncio.run(links.renew(notice))
 
 
@@ -200,6 +225,27 @@ def test_reset_link_is_mailed_to_its_account() -> None:
     assert mail == AccountLinkMail(
         Recipient("Olena Koval", "olena@example.com"),
         f"{PUBLIC_URL}/password-resets/{LINK_ID}#token=fresh",
+    )
+
+
+def test_invitation_link_is_mailed_to_the_invited_address_with_its_names() -> None:
+    # Arrange
+    notice = InvitationLinkNotice(
+        invitation_id=LINK_ID, issued_at=ISSUED_AT, expires_at=ISSUED_AT + timedelta(days=7)
+    )
+    links = account_links(
+        invitation=RenewedInvitation(
+            "new@example.com", LINK_ID, "fresh", InvitationNames("Product team", "Olena Koval")
+        )
+    )
+    # Act
+    mail = asyncio.run(links.renew_invitation(notice))
+    # Assert
+    assert mail == InvitationLinkMail(
+        Recipient("", "new@example.com"),
+        f"{PUBLIC_URL}/invitations/{LINK_ID}#token=fresh",
+        "Product team",
+        "Olena Koval",
     )
 
 
@@ -343,27 +389,45 @@ def test_scheduler_session_job_deletes_an_expired_session_in_its_own_transaction
     assert async_database.run(scenario) == (True, True)
 
 
+async def owned_workspace(session: AsyncSession) -> tuple[UUID, UUID]:
+    """The Owner and the workspace."""
+    actor, _ = await AsyncDatabase.add_workspace(session)
+    workspace = await session.scalar(
+        select(WorkspaceMembership.workspace_id).where(WorkspaceMembership.user_id == actor)
+    )
+    assert workspace is not None
+    return actor, workspace
+
+
+async def issue_invitation(
+    session: AsyncSession, owned: tuple[UUID, UUID], email: str, now: datetime
+) -> WorkspaceInvitation:
+    actor, workspace = owned
+    invitation, _ = await InvitationRepository(session).issue(
+        InvitationIssue(
+            workspace,
+            email,
+            InvitationRole.MEMBER,
+            actor,
+            uuid4().hex,
+            now,
+            now + timedelta(days=7),
+            WorkspaceRole.OWNER,
+        )
+    )
+    return invitation
+
+
 @pytest.mark.slow
 def test_scheduler_cleans_expired_invitations(async_database: AsyncDatabase) -> None:
     # Arrange
     async def scenario(session: AsyncSession) -> bool:
-        actor, _ = await AsyncDatabase.add_workspace(session)
-        workspace = await session.scalar(
-            select(WorkspaceMembership.workspace_id).where(WorkspaceMembership.user_id == actor)
-        )
-        assert workspace is not None
         now = datetime.now(UTC)
-        invitation, _ = await InvitationRepository(session).issue(
-            InvitationIssue(
-                workspace,
-                f"{uuid4()}@example.com",
-                InvitationRole.MEMBER,
-                actor,
-                uuid4().hex,
-                now - timedelta(days=7),
-                now,
-                WorkspaceRole.OWNER,
-            )
+        invitation = await issue_invitation(
+            session,
+            await owned_workspace(session),
+            f"{uuid4()}@example.com",
+            now - timedelta(days=7),
         )
         # Act
         await RegistrationCleanupJobs(SavepointTransactions(session)).remove_expired(now)
@@ -510,7 +574,7 @@ def test_job_recovery_returns_a_lost_job_to_the_queue_in_its_own_transaction(
 async def drain_link(
     session: AsyncSession,
     recipient_id: UUID | None,
-    notice: AccountLinkNotice,
+    notice: AccountLinkNotice | InvitationLinkNotice,
     sender: IMailSender,
 ) -> None:
     # The test database may hold unsent notices; the rollback restores them.
@@ -530,7 +594,9 @@ async def drain_link(
 
 
 async def mailed_link(
-    session: AsyncSession, recipient_id: UUID | None, notice: AccountLinkNotice
+    session: AsyncSession,
+    recipient_id: UUID | None,
+    notice: AccountLinkNotice | InvitationLinkNotice,
 ) -> OutgoingMail:
     sender = RecordingMailSender(timedelta(minutes=1))
     await drain_link(session, recipient_id, notice, sender)
@@ -650,3 +716,78 @@ def test_mailed_reset_link_completes_the_reset(async_database: AsyncDatabase) ->
 
     # Assert
     assert async_database.run(scenario)
+
+
+def invitation_notice(invitation: WorkspaceInvitation) -> InvitationLinkNotice:
+    return InvitationLinkNotice(
+        invitation_id=invitation.invitation_id,
+        issued_at=invitation.created_at,
+        expires_at=invitation.expires_at,
+    )
+
+
+@pytest.mark.slow
+def test_mailed_invitation_link_carries_the_only_valid_token(
+    async_database: AsyncDatabase,
+) -> None:
+    # Arrange
+    async def scenario(session: AsyncSession) -> bool:
+        email = f"{uuid4()}@example.com"
+        invitation = await issue_invitation(
+            session, await owned_workspace(session), email, datetime.now(UTC)
+        )
+        # Act
+        mail = await mailed_link(session, None, invitation_notice(invitation))
+        stored = await session.get(Invitation, invitation.invitation_id, populate_existing=True)
+        return (
+            mail.recipient == email
+            and stored is not None
+            and stored.token_hash == generated_token_hash(mailed_token(mail.body))
+        )
+
+    # Assert
+    assert async_database.run(scenario)
+
+
+@pytest.mark.slow
+def test_invitation_issued_again_before_the_send_is_not_mailed(
+    async_database: AsyncDatabase,
+) -> None:
+    # Arrange
+    async def scenario(session: AsyncSession) -> list[OutgoingMail]:
+        email, now, owned = (
+            f"{uuid4()}@example.com",
+            datetime.now(UTC),
+            await owned_workspace(session),
+        )
+        first = await issue_invitation(session, owned, email, now)
+        await issue_invitation(session, owned, email, now + timedelta(minutes=5))
+        sender = RecordingMailSender(timedelta(minutes=1))
+        # Act
+        await drain_link(session, None, invitation_notice(first), sender)
+        return sender.sent
+
+    # Assert
+    assert async_database.run(scenario) == []
+
+
+@pytest.mark.slow
+def test_mailed_invitation_names_the_workspace_and_inviter_as_they_are_when_sent(
+    async_database: AsyncDatabase,
+) -> None:
+    # Arrange
+    async def scenario(session: AsyncSession) -> str:
+        actor, workspace = owned = await owned_workspace(session)
+        invitation = await issue_invitation(
+            session, owned, f"{uuid4()}@example.com", datetime.now(UTC)
+        )
+        await session.execute(
+            update(Workspace).where(Workspace.workspace_id == workspace).values(name="Product team")
+        )
+        await session.execute(update(User).where(User.user_id == actor).values(name="Olena Koval"))
+        # Act
+        mail = await mailed_link(session, None, invitation_notice(invitation))
+        return mail.subject
+
+    # Assert
+    assert async_database.run(scenario) == "Olena Koval invited you to “Product team” on Whadio"

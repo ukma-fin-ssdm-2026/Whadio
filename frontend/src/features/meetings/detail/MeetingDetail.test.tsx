@@ -54,8 +54,8 @@ function serveContent(notes: NoteRead[] = [noteRead()]) {
   return requests;
 }
 
-function serveSpokenTranscript(changes: Partial<Schemas["TranscriptRead"]> = {}) {
-  const segment = { id: "one", speaker_id: null, start_seconds: 0, end_seconds: 5 };
+function serveSpokenTranscript(startSeconds = 0, changes: Partial<Schemas["TranscriptRead"]> = {}) {
+  const segment = { id: "one", speaker_id: null, start_seconds: startSeconds, end_seconds: 70 };
   server.use(
     http.get("/api/v1/meetings/{meeting_id}/transcript", ({ response }) =>
       response(200).json(
@@ -180,6 +180,133 @@ test("tab panel is labelled by the selected tab", () => {
 
   // Assert
   expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Transcript");
+});
+
+test("meeting with unnamed speakers is marked on its page", () => {
+  // Arrange
+  refuseTranscript();
+  renderDetail({ meeting: meeting({ has_unnamed_speakers: true }) });
+
+  // Assert
+  expect(screen.getByText("Unnamed speakers")).toBeInTheDocument();
+});
+
+test("the current meeting marker does not follow the original transcript revision", async () => {
+  // Arrange
+  serveContent();
+  server.use(
+    http.get("/api/v1/meetings/{meeting_id}/transcript", ({ response }) =>
+      response(200).json(
+        transcriptRead({
+          has_unnamed_speakers: true,
+          revision: { ...transcriptRead().revision, id: "original", revision_type: "original" },
+        }),
+      ),
+    ),
+  );
+
+  // Act
+  renderDetail({ revisionId: "original", tab: "transcript" });
+  await screen.findByRole("heading", { name: "Original transcript" });
+
+  // Assert
+  expect(screen.queryByText("Unnamed speakers")).not.toBeInTheDocument();
+});
+
+test("meeting markers sit together in the page actions", () => {
+  // Arrange
+  refuseTranscript();
+  renderDetail({ meeting: meeting({ is_edited: true, has_unnamed_speakers: true }) });
+
+  // Act
+  const edited = screen.getByText("Edited");
+  const unnamed = screen.getByText("Unnamed speakers");
+
+  // Assert
+  expect(edited.parentElement?.parentElement).toBe(unnamed.parentElement?.parentElement);
+});
+
+test("selecting a transcript timestamp opens the recording tab", async () => {
+  // Arrange
+  serveContent();
+  serveSpokenTranscript(65);
+  const onTab = vi.fn();
+  renderDetail({
+    meeting: meeting({ recording_available: true }),
+    tab: "transcript",
+    onTab,
+  });
+
+  // Act
+  fireEvent.click(await screen.findByRole("button", { name: "Play from 01:05" }));
+
+  // Assert
+  expect(onTab).toHaveBeenCalledWith("recording");
+});
+
+test("selecting a transcript timestamp seeks and plays in the recording tab", async () => {
+  // Arrange
+  serveContent();
+  serveSpokenTranscript(65);
+  server.use(
+    http.get("/api/v1/meetings/{meeting_id}/recording", ({ response }) =>
+      response(200).json({
+        url: "https://storage.example/recording",
+        expires_at: "2026-10-25T10:05:00Z",
+      }),
+    ),
+  );
+  const props = {
+    meeting: meeting({ recording_available: true }),
+    tab: "transcript" as const,
+  };
+  const view = renderDetail(props);
+
+  // Act
+  fireEvent.click(await screen.findByRole("button", { name: "Play from 01:05" }));
+  view.rerender(detail({ ...props, tab: "recording" }));
+  const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  const play = vi.fn().mockResolvedValue(undefined);
+  video.scrollIntoView = vi.fn();
+  video.play = play;
+  fireEvent.loadedMetadata(video);
+
+  // Assert
+  await waitFor(() => expect(video.currentTime).toBe(65));
+  expect(play).toHaveBeenCalledOnce();
+  expect(video.scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+});
+
+test("a pending seek is not applied after switching to another meeting", async () => {
+  // Arrange
+  serveContent();
+  serveSpokenTranscript(65);
+  server.use(
+    http.get("/api/v1/meetings/{meeting_id}/recording", ({ response }) =>
+      response(200).json({
+        url: "https://storage.example/recording",
+        expires_at: "2026-10-25T10:05:00Z",
+      }),
+    ),
+  );
+  const firstMeeting = meeting({ id: "first", recording_available: true });
+  const secondMeeting = meeting({ id: "second", recording_available: true });
+  const onTab = vi.fn();
+  const view = renderDetail({ meeting: firstMeeting, tab: "transcript", onTab });
+  fireEvent.click(await screen.findByRole("button", { name: "Play from 01:05" }));
+  expect(onTab).toHaveBeenCalledWith("recording");
+  view.rerender(detail({ meeting: firstMeeting, tab: "notes", onTab }));
+
+  // Act
+  view.rerender(detail({ meeting: secondMeeting, tab: "recording", onTab }));
+  const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  const play = vi.fn().mockResolvedValue(undefined);
+  video.play = play;
+  fireEvent.loadedMetadata(video);
+
+  // Assert
+  expect(video.currentTime).toBe(0);
+  expect(play).not.toHaveBeenCalled();
 });
 
 test.for([
@@ -882,6 +1009,15 @@ test("a processing meeting with no transcript yet shows no alert", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+test("a processing meeting with no transcript yet hides search and the zero count", async () => {
+  // Act
+  await watchUntranscribedMeeting();
+
+  // Assert
+  expect(screen.queryByPlaceholderText("Search transcript")).not.toBeInTheDocument();
+  expect(screen.queryByText("0")).not.toBeInTheDocument();
+});
+
 test("leaving processing never claims there is no transcript while it is asked for", async () => {
   // Arrange
   const { rerender } = await watchUntranscribedMeeting();
@@ -1118,7 +1254,7 @@ async function correctWhileSomeoneElseSaves(
   serveContent();
   serveSpokenTranscript();
   const view = await correct({ revisionId: "revision", ...changes });
-  serveSpokenTranscript({
+  serveSpokenTranscript(0, {
     revision: { ...transcriptRead().revision, is_current: false },
     is_edited: true,
   });

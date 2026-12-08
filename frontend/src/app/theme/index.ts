@@ -12,7 +12,7 @@ declare module "@mui/material/styles" {
 const { breakpoints } = createTheme();
 
 export const theme = createTheme({
-  cssVariables: true,
+  cssVariables: { colorSchemeSelector: "class" },
   colorSchemes: { light: { palette: lightPalette }, dark: { palette: darkPalette } },
   typography: typography(breakpoints),
   shape: { borderRadius: 8 },
