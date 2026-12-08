@@ -440,6 +440,16 @@
               }
             }
           },
+          "429": {
+            "description": "RATE_LIMITED: too many registration and reset requests from this address; see `Retry-After`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "INTEGRATION_UNAVAILABLE: email delivery or the database is unconfigured",
             "content": {
@@ -582,6 +592,16 @@
           },
           "422": {
             "description": "`VALIDATION_ERROR`: a parameter or field is invalid; `details` names each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "RATE_LIMITED: too many registration and reset requests from this address; see `Retry-After`",
             "content": {
               "application/json": {
                 "schema": {
@@ -1263,7 +1283,7 @@
             }
           },
           "429": {
-            "description": "`INVITATION_LIMIT` or `INVITATION_COOLDOWN`; see `Retry-After`",
+            "description": "`INVITATION_LIMIT`, `INVITATION_COOLDOWN`, or `RATE_LIMITED` for too many invitations from this address; see `Retry-After`",
             "content": {
               "application/json": {
                 "schema": {
