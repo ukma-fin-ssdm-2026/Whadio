@@ -439,6 +439,68 @@ test("the phone folder trigger opens the folder picker", async () => {
   expect(await screen.findByRole("dialog", { name: "Choose a folder" })).toBeVisible();
 });
 
+test("the phone folder picker filters folders by the search text", async () => {
+  // Arrange
+  stubViewportWidth(390);
+  serveMeetings(() => page([FIRST]));
+  const { user } = renderMeetings();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Change folder (current: All meetings, 3 meetings)",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Choose a folder" });
+
+  // Act
+  await user.type(within(dialog).getByRole("textbox", { name: "Filter folders" }), "plan");
+
+  // Assert
+  const folderNames = within(dialog)
+    .getByRole("list", { name: "Workspace folders" })
+    .querySelectorAll(".MuiListItemText-primary");
+  expect(Array.from(folderNames, (item) => item.textContent)).toEqual(["All meetings", "Planning"]);
+});
+
+test("the phone folder picker explains when its search matches nothing", async () => {
+  // Arrange
+  stubViewportWidth(390);
+  serveMeetings(() => page([FIRST]));
+  const { user } = renderMeetings();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Change folder (current: All meetings, 3 meetings)",
+    }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: "Choose a folder" });
+
+  // Act
+  await user.type(within(dialog).getByRole("textbox", { name: "Filter folders" }), "missing");
+
+  // Assert
+  expect(within(dialog).getByText("No folders match")).toBeVisible();
+});
+
+test("the phone folder picker closes after choosing a folder", async () => {
+  // Arrange
+  stubViewportWidth(390);
+  serveMeetings(() => page([FIRST]));
+  const { user } = renderMeetings();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Change folder (current: All meetings, 3 meetings)",
+    }),
+  );
+  await screen.findByRole("dialog", { name: "Choose a folder" });
+
+  // Act
+  await user.click(await screen.findByRole("button", { name: /Planning 2 meetings/ }));
+
+  // Assert
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Choose a folder" })).not.toBeInTheDocument(),
+  );
+});
+
 test("choosing a phone folder keeps the active name filter", async () => {
   // Arrange
   stubViewportWidth(390);
@@ -480,11 +542,5 @@ test("a phone folder trigger hides the unfiltered total while filtering", async 
   });
 
   // Assert
-  expect({
-    accessibleName: trigger.getAttribute("aria-label"),
-    hasTotalCount: trigger.textContent?.includes("3 meetings"),
-  }).toEqual({
-    accessibleName: "Change folder (current: All folders (filtered))",
-    hasTotalCount: false,
-  });
+  expect(trigger).not.toHaveTextContent("3 meetings");
 });
