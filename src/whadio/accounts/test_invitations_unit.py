@@ -10,7 +10,7 @@ from ..audit.services import InvitationCancelled, MemberInvited
 from ..shared.errors import Failure, RateLimitError, UseCaseError
 from ..shared.pagination import ListWindow
 from .enums import InvitationRole, InvitationStatus, RegistrationMode, WorkspaceRole
-from .repositories import InvitationIssue, InvitationWindow, WorkspaceInvitation
+from .repositories import InvitationIssue, InvitationNames, InvitationWindow, WorkspaceInvitation
 from .services import (
     INVITATION_LIFETIME,
     InvitationRenewal,
@@ -294,16 +294,24 @@ def test_invitation_checks_preserve_documented_order(
 
 
 CURRENT = Invitations().invitation
+NAMES = InvitationNames("Product team", "Olena Koval")
 
 
 class InvitationTokens:
-    def __init__(self, invitation: WorkspaceInvitation | None) -> None:
+    def __init__(
+        self, invitation: WorkspaceInvitation | None, names: InvitationNames | None = NAMES
+    ) -> None:
         self.invitation: WorkspaceInvitation | None = invitation
+        self.found_names: InvitationNames | None = names
         self.token_hash: str | None = None
 
     async def lock(self, invitation_id: UUID) -> WorkspaceInvitation | None:
         del invitation_id
         return self.invitation
+
+    async def names(self, invitation_id: UUID) -> InvitationNames | None:
+        del invitation_id
+        return self.found_names
 
     async def replace_token(self, invitation_id: UUID, token_hash: str) -> None:
         del invitation_id
@@ -321,15 +329,16 @@ def renewed_link(tokens: InvitationTokens) -> RenewedInvitation:
     return renewed
 
 
-def test_renewed_invitation_link_goes_to_the_invited_address() -> None:
+def test_renewed_invitation_link_goes_to_the_invited_address_with_its_names() -> None:
     # Arrange
     tokens = InvitationTokens(CURRENT)
     # Act
     renewed = renewed_link(tokens)
     # Assert
-    assert (renewed.email, renewed.url("https://whadio.example.com/")) == (
+    assert (renewed.email, renewed.url("https://whadio.example.com/"), renewed.names) == (
         "new@example.com",
         f"https://whadio.example.com/invitations/{CURRENT.invitation_id}#token={renewed.token}",
+        NAMES,
     )
 
 
@@ -362,5 +371,14 @@ def test_invitation_renewal_refuses_a_link_that_can_no_longer_be_used(
     tokens = InvitationTokens(invitation)
     # Act
     renewed = renew(tokens, renewed_at)
+    # Assert
+    assert (renewed, tokens.token_hash) == (None, None)
+
+
+def test_invitation_renewal_refuses_a_link_whose_names_are_gone() -> None:
+    # Arrange
+    tokens = InvitationTokens(CURRENT, names=None)
+    # Act
+    renewed = renew(tokens)
     # Assert
     assert (renewed, tokens.token_hash) == (None, None)

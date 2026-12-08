@@ -33,6 +33,7 @@ from .repositories import (
     IMcpKeyRepository,
     IMembershipRepository,
     InvitationIssue,
+    InvitationNames,
     IRegistrationRepository,
     ISessionRepository,
     IWorkspaceRepository,
@@ -281,6 +282,7 @@ class RenewedInvitation:
     email: str
     invitation_id: UUID
     token: str = field(repr=False)
+    names: InvitationNames
 
     def url(self, public_url: str) -> str:
         return _invitation_url(public_url, self.invitation_id, self.token)
@@ -300,7 +302,8 @@ class InvitationRenewal:
         """Give the link issued at `issued_at` a new token; None once it can no longer be used.
 
         That is once the invitation was answered, cancelled, issued again or has expired, or its
-        inviter is no longer a Moderator or Owner of the workspace.
+        inviter is no longer a Moderator or Owner of the workspace. The names the email shows
+        are read in the same transaction.
         """
         invitation = await self._invitations.lock(invitation_id)
         if (
@@ -309,9 +312,12 @@ class InvitationRenewal:
             or not invitation.link_active(now)
         ):
             return None
+        names = await self._invitations.names(invitation_id)
+        if names is None:
+            return None
         token = secrets.token_urlsafe(32)
         await self._invitations.replace_token(invitation_id, generated_token_hash(token))
-        return RenewedInvitation(invitation.invited_email, invitation_id, token)
+        return RenewedInvitation(invitation.invited_email, invitation_id, token, names)
 
 
 @dataclass(frozen=True, slots=True)

@@ -18,6 +18,8 @@ from ..accounts.models import (
     PasswordReset,
     PendingRegistration,
     Session,
+    User,
+    Workspace,
     WorkspaceMembership,
 )
 from ..accounts.password_resets import (
@@ -28,6 +30,7 @@ from ..accounts.password_resets import (
 from ..accounts.passwords import Argon2PasswordHasher
 from ..accounts.repositories import (
     InvitationIssue,
+    InvitationNames,
     InvitationRepository,
     RegistrationRepository,
     SessionRepository,
@@ -50,7 +53,12 @@ from ..meetings.services import WorkspaceContent
 from ..notifications.fakes import InMemoryNotificationOutbox, RecordingMailSender
 from ..notifications.models import NotificationOutbox
 from ..notifications.repositories import NotificationOutboxRepository
-from ..notifications.services import AccountLinkMail, NotificationDrainer, Recipient
+from ..notifications.services import (
+    AccountLinkMail,
+    InvitationLinkMail,
+    NotificationDrainer,
+    Recipient,
+)
 from ..notifications.settings import NotificationSettings, OutboxSettings, SmtpSettings
 from ..notifications.smtp import IMailSender, OutgoingMail, SmtpMailSender
 from ..notifications.templates import (
@@ -151,15 +159,14 @@ class FixedRenewal[T]:
         return self._renewed
 
 
-def renewed(
-    notice: AccountLinkNotice,
+def account_links(
     *,
     registration: RenewedRegistration | None = None,
     reset: RenewedPasswordReset | None = None,
     invitation: RenewedInvitation | None = None,
     profiles: dict[UUID, UserProfile] | None = None,
-) -> AccountLinkMail | None:
-    links = AccountLinkRenewal(
+) -> AccountLinkRenewal:
+    return AccountLinkRenewal(
         LinkRenewals(
             FixedRenewal[RenewedRegistration](registration),
             FixedRenewal[RenewedPasswordReset](reset),
@@ -169,6 +176,16 @@ def renewed(
         PUBLIC_URL,
         lambda: ISSUED_AT,
     )
+
+
+def renewed(
+    notice: AccountLinkNotice,
+    *,
+    registration: RenewedRegistration | None = None,
+    reset: RenewedPasswordReset | None = None,
+    profiles: dict[UUID, UserProfile] | None = None,
+) -> AccountLinkMail | None:
+    links = account_links(registration=registration, reset=reset, profiles=profiles)
     return asyncio.run(links.renew(notice))
 
 
@@ -211,20 +228,24 @@ def test_reset_link_is_mailed_to_its_account() -> None:
     )
 
 
-def test_invitation_link_is_mailed_to_the_invited_address() -> None:
+def test_invitation_link_is_mailed_to_the_invited_address_with_its_names() -> None:
     # Arrange
     notice = InvitationLinkNotice(
-        invitation_id=LINK_ID,
-        issued_at=ISSUED_AT,
-        expires_at=ISSUED_AT + timedelta(days=7),
-        workspace_name="Product team",
-        inviter_name="Olena Koval",
+        invitation_id=LINK_ID, issued_at=ISSUED_AT, expires_at=ISSUED_AT + timedelta(days=7)
+    )
+    links = account_links(
+        invitation=RenewedInvitation(
+            "new@example.com", LINK_ID, "fresh", InvitationNames("Product team", "Olena Koval")
+        )
     )
     # Act
-    mail = renewed(notice, invitation=RenewedInvitation("new@example.com", LINK_ID, "fresh"))
+    mail = asyncio.run(links.renew_invitation(notice))
     # Assert
-    assert mail == AccountLinkMail(
-        Recipient("", "new@example.com"), f"{PUBLIC_URL}/invitations/{LINK_ID}#token=fresh"
+    assert mail == InvitationLinkMail(
+        Recipient("", "new@example.com"),
+        f"{PUBLIC_URL}/invitations/{LINK_ID}#token=fresh",
+        "Product team",
+        "Olena Koval",
     )
 
 
@@ -553,7 +574,7 @@ def test_job_recovery_returns_a_lost_job_to_the_queue_in_its_own_transaction(
 async def drain_link(
     session: AsyncSession,
     recipient_id: UUID | None,
-    notice: AccountLinkNotice,
+    notice: AccountLinkNotice | InvitationLinkNotice,
     sender: IMailSender,
 ) -> None:
     # The test database may hold unsent notices; the rollback restores them.
@@ -573,7 +594,9 @@ async def drain_link(
 
 
 async def mailed_link(
-    session: AsyncSession, recipient_id: UUID | None, notice: AccountLinkNotice
+    session: AsyncSession,
+    recipient_id: UUID | None,
+    notice: AccountLinkNotice | InvitationLinkNotice,
 ) -> OutgoingMail:
     sender = RecordingMailSender(timedelta(minutes=1))
     await drain_link(session, recipient_id, notice, sender)
@@ -700,8 +723,6 @@ def invitation_notice(invitation: WorkspaceInvitation) -> InvitationLinkNotice:
         invitation_id=invitation.invitation_id,
         issued_at=invitation.created_at,
         expires_at=invitation.expires_at,
-        workspace_name="test",
-        inviter_name="test",
     )
 
 
@@ -748,3 +769,25 @@ def test_invitation_issued_again_before_the_send_is_not_mailed(
 
     # Assert
     assert async_database.run(scenario) == []
+
+
+@pytest.mark.slow
+def test_mailed_invitation_names_the_workspace_and_inviter_as_they_are_when_sent(
+    async_database: AsyncDatabase,
+) -> None:
+    # Arrange
+    async def scenario(session: AsyncSession) -> str:
+        actor, workspace = owned = await owned_workspace(session)
+        invitation = await issue_invitation(
+            session, owned, f"{uuid4()}@example.com", datetime.now(UTC)
+        )
+        await session.execute(
+            update(Workspace).where(Workspace.workspace_id == workspace).values(name="Product team")
+        )
+        await session.execute(update(User).where(User.user_id == actor).values(name="Olena Koval"))
+        # Act
+        mail = await mailed_link(session, None, invitation_notice(invitation))
+        return mail.subject
+
+    # Assert
+    assert async_database.run(scenario) == "Olena Koval invited you to “Product team” on Whadio"

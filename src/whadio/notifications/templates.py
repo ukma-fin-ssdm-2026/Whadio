@@ -132,8 +132,6 @@ class InvitationLinkNotice(_IssuedLink):
         default=NoticeKind.INVITATION_LINK, description="Kind of the notice"
     )
     invitation_id: UUID = Field(description="Pending invitation the link answers")
-    workspace_name: str = Field(min_length=1, description="Name of the workspace invited to")
-    inviter_name: str = Field(min_length=1, description="Display name of the inviting account")
 
 
 type ActivityNotice = (
@@ -143,10 +141,8 @@ type ActivityNotice = (
     | ProcessingFinished
     | ProcessingFailed
 )
-type AccountLinkNotice = (
-    RegistrationLinkNotice | PasswordResetNotice | SignInReminderNotice | InvitationLinkNotice
-)
-type Notice = ActivityNotice | AccountLinkNotice
+type AccountLinkNotice = RegistrationLinkNotice | PasswordResetNotice | SignInReminderNotice
+type Notice = ActivityNotice | AccountLinkNotice | InvitationLinkNotice
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,11 +190,44 @@ def render_account_link(
             assert_never(locale)
 
 
+def render_invitation_link(
+    notice: InvitationLinkNotice,
+    url: str,
+    *,
+    workspace_name: str,
+    inviter_name: str,
+    locale: Locale,
+) -> MailContent:
+    match locale:
+        case Locale.ENGLISH:
+            return _render_english_invitation(notice, url, workspace_name, inviter_name)
+        case _:
+            assert_never(locale)
+
+
+def _render_english_invitation(
+    notice: InvitationLinkNotice, url: str, workspace_name: str, inviter_name: str
+) -> MailContent:
+    inviter, workspace = _one_line(inviter_name), _one_line(workspace_name)
+    return MailContent(
+        subject=f"{inviter} invited you to “{workspace}” on Whadio",
+        body=(
+            f"{inviter} invited you to join the Whadio workspace “{workspace}”. To accept or "
+            f"decline, open this link by {_until(notice)}:\n\n{url}\n\n"
+            "If you do not want to join, ignore this email: you join only if you accept.\n"
+        ),
+    )
+
+
+def _until(notice: _IssuedLink) -> str:
+    expires_at = notice.expires_at.astimezone(UTC)
+    return f"{expires_at:%Y-%m-%d} at {expires_at:%H:%M} UTC"
+
+
 def _render_english_account_link(
     notice: AccountLinkNotice, url: str, links: AppLinks
 ) -> MailContent:
-    expires_at = notice.expires_at.astimezone(UTC)
-    until = f"{expires_at:%Y-%m-%d} at {expires_at:%H:%M} UTC"
+    until = _until(notice)
     match notice:
         case RegistrationLinkNotice():
             return MailContent(
@@ -229,16 +258,6 @@ def _render_english_account_link(
                     f"If you forgot your password, open this link by {until} to choose a new "
                     f"one:\n\n{url}\n\n"
                     "If it was not you, ignore this email: nothing changes.\n"
-                ),
-            )
-        case InvitationLinkNotice():
-            inviter, workspace = _one_line(notice.inviter_name), _one_line(notice.workspace_name)
-            return MailContent(
-                subject=f"{inviter} invited you to “{workspace}” on Whadio",
-                body=(
-                    f"{inviter} invited you to join the Whadio workspace “{workspace}”. To accept "
-                    f"or decline, open this link by {until}:\n\n{url}\n\n"
-                    "If you do not want to join, ignore this email: you join only if you accept.\n"
                 ),
             )
         case _:
