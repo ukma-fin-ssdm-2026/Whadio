@@ -4,6 +4,13 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-12-09
+
+### Added
+
+- Consume with a priority and stand by while another worker consumes ([#476](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/476))
+- Set up the GPU host with one script and a runbook ([#480](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/480))
+
 ## [0.33.0] - 2026-12-08
 
 ### Added
