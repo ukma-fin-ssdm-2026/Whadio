@@ -8,6 +8,7 @@ import { useEffect, useRef } from "react";
 import { z } from "zod";
 import { API_ORIGIN, apiClient } from "@/shared/api/client";
 import { ApiError, NETWORK_ERROR, UNEXPECTED_RESPONSE } from "@/shared/api/errors";
+import type { paths } from "@/shared/api/schema.gen";
 import type {
   MeetingUpdate,
   NotesRegeneration,
@@ -20,8 +21,6 @@ import type { RecordedRange } from "../dateRange";
 import { isInProgress, type Meeting, mapMeeting } from "../model";
 import { detailKey, foldersKey, workspaceListsKey } from "./keys";
 import { buildRecordingUploadForm } from "./upload";
-
-export { buildRecordingUploadForm } from "./upload";
 
 export const MEETINGS_PER_PAGE = 100;
 export const POLL_INTERVAL_MS = 10_000;
@@ -231,6 +230,7 @@ interface RecordingUpload {
 }
 
 const uploadedMeeting = z.object({ id: z.string() });
+const recordingUploadPath = "/api/v1/workspaces/{workspace_id}/meetings" satisfies keyof paths;
 
 function sendRecording(
   workspaceId: string,
@@ -242,14 +242,16 @@ function sendRecording(
 
     request.open(
       "POST",
-      `${API_ORIGIN || window.location.origin}/api/v1/workspaces/${encodeURIComponent(workspaceId)}/meetings`,
+      `${API_ORIGIN || window.location.origin}${recordingUploadPath.replace("{workspace_id}", encodeURIComponent(workspaceId))}`,
     );
     request.withCredentials = true;
     request.responseType = "json";
     request.upload.addEventListener("progress", (event) => {
       onProgress?.(event.lengthComputable ? Math.round((event.loaded / event.total) * 100) : null);
     });
-    request.upload.addEventListener("load", () => onUploadComplete?.());
+    request.upload.addEventListener("load", () => {
+      onUploadComplete?.();
+    });
     request.addEventListener("error", () => {
       reject(
         new ApiError({
@@ -261,12 +263,8 @@ function sendRecording(
     });
     request.addEventListener("load", () => {
       const body: unknown = request.response;
-      const response = new Response(JSON.stringify(body), {
+      const response = new Response(null, {
         status: request.status,
-        statusText: request.statusText,
-        headers: {
-          "Content-Type": request.getResponseHeader("Content-Type") ?? "application/json",
-        },
       });
       if (!response.ok) {
         reject(ApiError.from(response, body));

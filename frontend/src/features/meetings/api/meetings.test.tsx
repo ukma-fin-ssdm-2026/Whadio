@@ -15,7 +15,6 @@ import { createTestQueryClient, TestProviders } from "@/shared/testing/render";
 import { http, server } from "@/shared/testing/server";
 import { folderQueries } from "./folders";
 import {
-  buildRecordingUploadForm,
   meetingQueries,
   TRANSCRIPT_PENDING,
   useDeleteMeeting,
@@ -24,6 +23,7 @@ import {
   useUpdateMeeting,
   useUploadMeeting,
 } from "./meetings";
+import { buildRecordingUploadForm } from "./upload";
 
 afterEach(() => {
   vi.restoreAllMocks();

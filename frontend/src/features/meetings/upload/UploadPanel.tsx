@@ -39,7 +39,7 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
   const submit = () => {
     setFileMissing(!file);
     if (!file) return;
-    setUploadProgress(0);
+    setUploadProgress(null);
     setUploadSent(false);
     upload.mutate(
       {
@@ -104,12 +104,7 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
         </Button>
       </Stack>
 
-      <Dialog
-        open={open}
-        onClose={() => !upload.isPending && setOpen(false)}
-        fullWidth
-        maxWidth="xs"
-      >
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="xs">
         <DialogTitle>Upload recording</DialogTitle>
         <DialogContent>
           <Stack sx={{ gap: 2, pt: 0.5 }}>
@@ -141,14 +136,15 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
               </Typography>
             )}
             {upload.isPending && (
-              <Stack sx={{ gap: 0.75 }} aria-live="polite">
-                <Typography variant="body2">
-                  {uploadSent
-                    ? "Upload sent; waiting for the server..."
-                    : uploadProgress === null
-                      ? "Uploading recording..."
-                      : `Uploading recording: ${uploadProgress}%`}
+              <Stack sx={{ gap: 0.75 }}>
+                <Typography variant="body2" aria-live="polite">
+                  {uploadSent ? "Upload sent; waiting for the server..." : "Uploading recording..."}
                 </Typography>
+                {uploadProgress !== null && !uploadSent && (
+                  <Typography variant="body2" aria-hidden="true">
+                    {`Uploading recording: ${uploadProgress}%`}
+                  </Typography>
+                )}
                 <LinearProgress
                   aria-label="Upload progress"
                   variant={uploadProgress === null || uploadSent ? "indeterminate" : "determinate"}
@@ -159,9 +155,7 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button disabled={upload.isPending} onClick={() => setOpen(false)}>
-            Cancel
-          </Button>
+          <Button onClick={() => setOpen(false)}>Cancel</Button>
           <Button variant="contained" disabled={upload.isPending} onClick={submit}>
             {upload.isPending ? "Uploading..." : "Queue processing"}
           </Button>
