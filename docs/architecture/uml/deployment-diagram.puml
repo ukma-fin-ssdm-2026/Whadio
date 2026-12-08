@@ -14,21 +14,25 @@ node "User's computer" as pc {
 }
 
 node "Main host\n<<Linux VM, CPU only>>" as main {
-  node "Docker Compose — profile: core; optional: storage" as composeCore {
+  component "sshd\n<<forwarding-only user>>" as sshd
+  node "Docker Compose — profiles: core, gpu on the CPU, storage" as composeCore {
     component "nginx\n<<reverse proxy, TLS, SPA static>>" as nginx
     component "migrate\n<<one-shot container>>" as migrate
     component "web\n<<container>>" as web
     component "scheduler\n<<container>>" as scheduler
-    component "notes-worker\n<<container>>" as notesWorker
+    component "notes-worker\n<<container, standby>>" as notesStandby
+    component "asr-worker\n<<container, standby>>" as asrStandby
     queue "rabbitmq\n<<container>>" as mq
     database "postgres\n<<container, volume>>" as db
     database "object-storage\n<<profile: storage, volume, S3-compatible>>" as store
   }
 }
 
-node "GPU host\n<<Linux, NVIDIA GPU>>" as gpu {
-  node "Docker Compose — profiles: gpu, optional ollama" as composeGpu {
+node "GPU host\n<<Linux or WSL2, NVIDIA GPU>>" as gpu {
+  node "Docker Compose — no internet or home-network access" as composeGpu {
+    component "tunnel\n<<container: SSH client, only egress>>" as tunnel
     component "asr-worker\n<<container>>" as asrWorker
+    component "notes-worker\n<<container>>" as notesWorker
     component "llm-runtime\n<<container: Ollama>>" as llm
   }
 }
@@ -51,29 +55,38 @@ web --> store : S3 API\n[TB-4]
 web --> mq : AMQP\n[TB-5]
 scheduler --> db : SQL\n[TB-4]
 scheduler --> store : S3 API\n[TB-4]
-notesWorker --> mq : AMQP\n[TB-5]
+notesStandby --> mq : AMQP\n[TB-5]
+asrStandby --> mq : AMQP\n[TB-5]
+asrStandby --> nginx : HTTPS GET\npresigned URL
 
-' --- Between the hosts: everything travels over the private network ---
-gpu == main : <<private network>>
-asrWorker --> mq : AMQP\n[TB-6]
-asrWorker --> store : HTTPS GET, presigned URL\n[TB-6]
-notesWorker --> llm : HTTP /api/chat\n[TB-6]
+' --- Between the hosts: only the GPU host opens a connection ---
+tunnel --> sshd : SSH, opened by the GPU host\n[TB-6]
+sshd --> mq : AMQP\nloopback forward
+sshd --> nginx : HTTPS\nloopback forward
+asrWorker --> tunnel : AMQP; HTTPS GET,\npresigned URL
+notesWorker --> tunnel : AMQP
+notesWorker --> llm : HTTP /api/chat
 
 ' --- Egress to third parties ---
-notesWorker --> provider : HTTPS\nonly when the Owner configured a key\n[TB-7]
+notesStandby --> provider : HTTPS\nthe configured provider\n[TB-7]
 scheduler --> smtp : SMTP + STARTTLS\n[TB-8]
 
 note bottom of gpu
-  The GPU host opens no public ports and reaches
-  the main host only over the private network.
-  It holds no database or storage credentials:
-  audio is fetched through presigned URLs.
+  The GPU host opens no ports. It opens the only
+  connection between the hosts: SSH to a user that
+  can only forward to the broker and nginx; the main
+  host cannot open any connection to it. Only the
+  tunnel has egress. The workers run read-only, with
+  no capabilities or host folders, and hold no database
+  or storage credentials: audio is fetched through
+  presigned URLs.
 end note
 
 note bottom of main
-  Only nginx (80 redirect, 443 HTTPS) and the private network's endpoint
-  are exposed. Single-host deployment runs both Compose
-  profiles on one GPU machine, without the private network.
+  Only nginx (80 redirect, 443 HTTPS) and SSH (keys only)
+  are exposed. The standby workers consume only while the
+  GPU host's workers are absent. Single-host deployment runs
+  one set of workers, with no SSH connection and no standby.
 end note
 
 legend right
@@ -82,7 +95,7 @@ legend right
   [TB-3] TLS-terminating proxy to internal web app
   [TB-4] Application services to persistent stores
   [TB-5] Application services/workers to message broker
-  [TB-6] Main host to lower-trust GPU host over private mesh
+  [TB-6] Lower-trust GPU host to main host over its outbound SSH connection
   [TB-7] Whadio to external BYOK LLM provider
   [TB-8] Whadio to external SMTP relay
 endlegend
