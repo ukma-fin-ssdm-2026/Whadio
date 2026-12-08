@@ -87,6 +87,17 @@ class ContractCheck:
                 )
         return self.matches
 
+    async def confirm(self) -> bool:
+        """Read the instance again: True only for a fresh answer that matches. Any other result
+        also stops consuming until a later check finds a match."""
+        try:
+            theirs = await self._instance.job_contracts()
+        except InstanceUnavailableError:
+            self.matches = False
+            return False
+        self.matches = theirs == self._own
+        return self.matches
+
     def _changed(self, outcome: _Outcome) -> bool:
         changed = outcome != self._outcome
         self._outcome = outcome

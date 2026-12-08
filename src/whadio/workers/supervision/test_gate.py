@@ -6,6 +6,8 @@ import pytest
 from aio_pika.exceptions import ChannelClosed, ConnectionClosed
 
 from .gate import ConsumeGate, IConsumeCondition, Standby, keep_deciding, open_gate
+from .instance import ContractCheck, InstanceUnavailableError
+from .supervisor import recheck_contracts
 
 _DEADLINE = timedelta(milliseconds=50)
 
@@ -291,3 +293,53 @@ def test_unexpected_error_while_deciding_stops_the_worker() -> None:
 
     # Assert
     assert stopped
+
+
+class _Instance:
+    url: str = "https://whadio.test/"
+
+    def __init__(self, *answers: str | None) -> None:
+        self._answers: list[str | None] = list(answers)
+
+    async def job_contracts(self) -> str:
+        answer = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if answer is None:
+            raise InstanceUnavailableError("HTTPStatusError")
+        return answer
+
+
+async def _recheck_after_a_match(consumer: _Consumer, *answers: str | None) -> tuple[bool, bool]:
+    contracts = ContractCheck(_Instance("own", *answers), "own")
+    gate = ConsumeGate(consumer, (contracts,), deadline=_DEADLINE)
+    await gate.settle()
+    recheck = recheck_contracts(gate, contracts)
+    assert recheck is not None
+    return await recheck(), consumer.consuming
+
+
+def test_recheck_without_a_fresh_answer_stands_by_and_returns_the_job() -> None:
+    # Act
+    outcome = asyncio.run(_recheck_after_a_match(_Consumer(0), None))
+
+    # Assert
+    assert outcome == (False, False)
+
+
+def test_recheck_that_fails_on_the_broker_returns_the_job() -> None:
+    # Arrange
+    consumer = _Consumer(0)
+
+    async def scenario() -> tuple[bool, bool]:
+        contracts = ContractCheck(_Instance("own", None), "own")
+        gate = ConsumeGate(consumer, (contracts,), deadline=_DEADLINE)
+        await gate.settle()
+        consumer.broken = 1
+        recheck = recheck_contracts(gate, contracts)
+        assert recheck is not None
+        return await recheck(), consumer.consuming
+
+    # Act
+    outcome = asyncio.run(scenario())
+
+    # Assert
+    assert outcome == (False, True)

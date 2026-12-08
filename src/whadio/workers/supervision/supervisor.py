@@ -21,7 +21,7 @@ from ...contracts.common import JobMessage
 from ...contracts.queues import DEAD_LETTERS
 from ...contracts.results import JobStarted
 from ...shared.broker import BrokerSettings, MessagePublisher, connect, declare_queue
-from .gate import ConsumeGate, IConsumeCondition, Standby, open_gate
+from .gate import BROKER_ERRORS, ConsumeGate, IConsumeCondition, Standby, open_gate
 from .instance import ContractCheck
 from .jobs import IJobRunner, IResultMessage, WorkerSpec
 
@@ -290,7 +290,7 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
         consumer = JobConsumer(jobs, on_message, options, in_flight, connection)
         gate = _gate(consumer, options, broker.timeout)
         policy = SupervisorPolicy(
-            job_publisher=options.job_publisher, recheck=_recheck(gate, options.contracts)
+            job_publisher=options.job_publisher, recheck=recheck_contracts(gate, options.contracts)
         )
         supervisor = JobSupervisor(spec, runner, publisher, policy=policy)
         deciding: asyncio.Task[None] | None = None
@@ -319,16 +319,22 @@ def _gate(consumer: JobConsumer, options: ConsumerOptions, deadline: timedelta) 
     return ConsumeGate(consumer, conditions, deadline=deadline)
 
 
-def _recheck(
+def recheck_contracts(
     gate: ConsumeGate, contracts: ContractCheck | None
 ) -> Callable[[], Awaitable[bool]] | None:
     if contracts is None:
         return None
 
     async def recheck() -> bool:
-        # Settling the gate checks the contracts again and cancels the consumer on a mismatch.
-        await gate.settle()
-        return contracts.matches
+        if await contracts.confirm():
+            return True
+        # Standing by first: a requeued job does not count towards the delivery limit, so it
+        # would otherwise come straight back to this consumer.
+        try:
+            await gate.settle()
+        except BROKER_ERRORS as error:
+            logger.warning("Standing by after a job that is not valid failed on %r", error)
+        return False
 
     return recheck
 
