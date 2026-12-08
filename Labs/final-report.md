@@ -52,3 +52,7 @@ The reference service runs on a single main host and has no uptime guarantee. Re
 - **Denys Zabiiaka (@SquidBow)** — Chrome extension, requirements traceability, API, and security; meeting shares, date filtering, and sign-in rate limits: [#368](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/368), [#431](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/431), [#483](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/483).
 - **Valeriia Missirova (@v-missirova)** — documentation, integration, testing, and quality; database connection stability, password recovery, and extension packaging security: [#419](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/419), [#428](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/428), [#458](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/458).
 - **Zlata Tsepkalo (@t-zlata)** — repository maintenance, quality, data and threat models, API documentation, and test strategy; workspace navigation, unnamed-speaker indicators, and upload progress: [#459](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/459), [#464](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/464), [#465](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/465).
+
+## AI usage
+
+OpenAI Codex assisted with drafting and editing this report. The team reviewed the scope and evidence against the repository documents and pull requests.
