@@ -182,6 +182,22 @@ def test_concurrent_decisions_start_one_consumer() -> None:
     assert consumer.calls == ["start"]
 
 
+def test_decision_waiting_behind_one_the_broker_never_answers_still_runs() -> None:
+    # Arrange
+    consumer = _Consumer(0, hangs=("count",))
+    gate = ConsumeGate(consumer, (), deadline=_DEADLINE)
+
+    async def decide_twice() -> None:
+        async with asyncio.timeout(5):
+            await asyncio.gather(gate.settle(), gate.settle(), return_exceptions=True)
+
+    # Act
+    asyncio.run(decide_twice())
+
+    # Assert
+    assert consumer.calls == ["start"]
+
+
 def test_gate_logs_each_change_of_its_decision_once(caplog: pytest.LogCaptureFixture) -> None:
     # Arrange
     consumer = _Consumer(1)
