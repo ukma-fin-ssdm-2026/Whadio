@@ -285,10 +285,13 @@ INVITATION_DAILY_LIMIT: Final = 20
 @dataclass(frozen=True, slots=True)
 class IssuedInvitation:
     invitation: WorkspaceInvitation
-    token: str = field(repr=False)
+    # None when the link is emailed: the mail gets its own token when it is sent.
+    token: str | None = field(repr=False)
     replaced: bool
 
-    def url(self, public_url: str) -> str:
+    def url(self, public_url: str) -> str | None:
+        if self.token is None:
+            return None
         return _invitation_url(public_url, self.invitation.invitation_id, self.token)
 
 
@@ -336,6 +339,19 @@ class InvitationRenewal:
 
 
 @dataclass(frozen=True, slots=True)
+class InvitationMail:
+    invitation_id: UUID
+    issued_at: datetime
+    expires_at: datetime
+
+
+class IInvitationMailQueue(Protocol):
+    async def reserve(self, mail: InvitationMail, /) -> None:
+        """Queue in the caller's transaction; the link gets its token only when the mail is sent."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
 class InvitationRequest:
     email: str
     role: InvitationRole
@@ -348,10 +364,12 @@ class InvitationService:
         invitations: IInvitationRepository,
         memberships: IWorkspaceMembership,
         audit: IInvitationAuditWriter,
+        mail: IInvitationMailQueue,
     ) -> None:
         self._invitations: IInvitationRepository = invitations
         self._memberships: IWorkspaceMembership = memberships
         self._audit: IInvitationAuditWriter = audit
+        self._mail: IInvitationMailQueue = mail
 
     async def invite(
         self,
@@ -378,9 +396,7 @@ class InvitationService:
             latest = await self._invitations.latest_created_at(workspace_id, normalized_email)
             if latest is not None and latest > since:
                 raise RateLimitError(Failure.INVITATION_COOLDOWN, self._retry_after(latest, now))
-            # Accountless email delivery is supplied by #188. Refuse instead of creating a link
-            # that the API would neither return nor send.
-            raise UseCaseError(Failure.INTEGRATION_UNAVAILABLE)
+        # In verified mode nobody learns this token: the mail gets a new one when it is sent.
         token = secrets.token_urlsafe(32)
         invitation, replaced = await self._invitations.issue(
             InvitationIssue(
@@ -397,6 +413,13 @@ class InvitationService:
         await self._audit.write(
             MemberInvited(actor_id, workspace_id, invitation.invitation_id, request.role.value, now)
         )
+        if request.mode is RegistrationMode.VERIFIED:
+            await self._mail.reserve(
+                InvitationMail(
+                    invitation.invitation_id, invitation.created_at, invitation.expires_at
+                )
+            )
+            return IssuedInvitation(invitation, None, replaced)
         return IssuedInvitation(invitation, token, replaced)
 
     async def list_pending(

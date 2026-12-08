@@ -7,15 +7,16 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import ClassVar, Final
+from urllib.parse import SplitResult, urlsplit
 from uuid import UUID, uuid4
 
 import httpx
 import hypothesis
 import pytest
 from httpx import ASGITransport, AsyncClient
-from pydantic import BaseModel, Field, JsonValue, SecretStr, ValidationError
+from pydantic import BaseModel, Field, HttpUrl, JsonValue, SecretStr, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import Connection, create_engine, delete, text
+from sqlalchemy import Connection, create_engine, delete, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import Session
@@ -43,6 +44,10 @@ from whadio.meetings.models import (
     TranscriptRevision,
     TranscriptSegment,
 )
+from whadio.notifications.models import NotificationOutbox
+from whadio.notifications.services import NotificationDrainer
+from whadio.notifications.settings import NotificationSettings, SmtpSettings
+from whadio.scheduler.composition import notification_drainer
 from whadio.shared.broker import BrokerSettings
 from whadio.shared.database import DatabaseSettings
 from whadio.shared.notes_llm import NotesLlm, OllamaLlm
@@ -150,6 +155,37 @@ class Mailpit(BaseSettings):
         response = httpx.get(f"{self._api}/api/v1/message/{message.message_id}", timeout=2)
         response.raise_for_status()
         return _MailpitBody.model_validate_json(response.content).text
+
+    async def drainer(self, session: AsyncSession, public_url: str) -> NotificationDrainer:
+        """Sends the notices reserved from now on in `session` to Mailpit."""
+        # The test database may hold unsent notices; the rollback restores them.
+        await session.execute(
+            update(NotificationOutbox)
+            .where(NotificationOutbox.sent_at.is_(None))
+            .values(sent_at=datetime.now(UTC))
+        )
+        relay = SmtpSettings(
+            host="127.0.0.1",
+            port=self.mailpit_smtp_port,
+            starttls=False,
+            from_address="whadio@localhost",
+        )
+        drainer = notification_drainer(
+            NotificationSettings(smtp=relay, public_url=HttpUrl(public_url)),
+            SavepointTransactions(session),
+        )
+        if drainer is None:
+            raise AssertionError("the relay is configured, so the scheduler drains")
+        return drainer
+
+    def link_to(self, email: str, public_url: str) -> SplitResult:
+        """The link under `public_url` in the email `email` received."""
+        message = self.wait_for(lambda mail: [to.address for to in mail.to] == [email])
+        if message is None:
+            raise AssertionError("the email did not reach Mailpit")
+        return urlsplit(
+            next(word for word in self.text(message).split() if word.startswith(public_url))
+        )
 
     @property
     def _api(self) -> str:

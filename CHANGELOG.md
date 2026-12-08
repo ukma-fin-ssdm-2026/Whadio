@@ -4,6 +4,14 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2026-12-08
+
+### Added
+
+- Rate-limit failed sign-ins and MCP authentications per address ([#483](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/483))
+- Email invitations in verified mode ([#474](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/474))
+- Seek recording from transcript ([#463](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/463))
+
 ## [0.30.0] - 2026-12-08
 
 ### Added

@@ -476,12 +476,14 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 
 #### `POST /workspaces/{workspace_id}/invitations` · Invite a person
 
-- **Status:** Implemented for `invite-only` ·
-  **Caller:** Moderator or Owner · **Success:** `201` for a new
+- **Status:** Implemented · **Caller:** Moderator or Owner · **Success:** `201` for a new
   invitation; `200` when a pending one was replaced
 - **Rules:**
   - Creates a single-use link valid for 7 days (FR-006).
-  - In `verified` mode the link is emailed. On an invite-only instance it is returned once in
+  - In `verified` mode the link is emailed to the address, and the response has no `link`. The
+    notification outbox holds only the invitation's ID and issue time, and the scheduler gives
+    the link its token when it sends the email. An invitation cancelled, answered, replaced or
+    expired before then gets no email. On an invite-only instance the link is returned once in
     `link`, for the Moderator to hand over.
   - After authentication, missing `WHADIO_PUBLIC_URL` returns `503 INTEGRATION_UNAVAILABLE`
     before role, workspace, membership, business-limit and request-body validation checks.
@@ -502,8 +504,8 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
     6 seconds.
   - `429 INVITATION_LIMIT`: the caller reached 20 addresses today.
   - `429 INVITATION_COOLDOWN`: this address was invited to this workspace in the last day.
-  - `503 INTEGRATION_UNAVAILABLE`: `WHADIO_PUBLIC_URL` is unset, or verified-mode email
-    delivery is unavailable until #188. No invitation is created or replaced in either case.
+  - `503 INTEGRATION_UNAVAILABLE`: `WHADIO_PUBLIC_URL` is unset. No invitation is created or
+    replaced.
 
 #### `POST /workspaces/{workspace_id}/invitations/{invitation_id}/cancel` · Cancel
 

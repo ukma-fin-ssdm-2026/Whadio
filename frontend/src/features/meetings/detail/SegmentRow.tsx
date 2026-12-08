@@ -1,4 +1,4 @@
-import { Box, Stack, Typography } from "@mui/material";
+import { Box, Button, Stack, Typography } from "@mui/material";
 import type { ReactNode } from "react";
 import { formatTimestamp } from "@/shared/lib/format";
 import { speakerInitials } from "./segments";
@@ -7,10 +7,11 @@ interface SegmentRowProps {
   speaker: string;
   startSeconds: number;
   marker?: ReactNode;
+  onSeek?: (seconds: number) => void;
   children: ReactNode;
 }
 
-export function SegmentRow({ speaker, startSeconds, marker, children }: SegmentRowProps) {
+export function SegmentRow({ speaker, startSeconds, marker, onSeek, children }: SegmentRowProps) {
   return (
     <Box
       sx={{
@@ -40,7 +41,19 @@ export function SegmentRow({ speaker, startSeconds, marker, children }: SegmentR
           {speakerInitials(speaker)}
         </Box>
         <Typography variant="subtitle1">{speaker}</Typography>
-        <Typography color="primary">{formatTimestamp(startSeconds)}</Typography>
+        {onSeek ? (
+          <Button
+            color="primary"
+            size="small"
+            onClick={() => onSeek(startSeconds)}
+            aria-label={`Play from ${formatTimestamp(startSeconds)}`}
+            sx={{ minWidth: 0, px: 0.5 }}
+          >
+            {formatTimestamp(startSeconds)}
+          </Button>
+        ) : (
+          <Typography color="primary">{formatTimestamp(startSeconds)}</Typography>
+        )}
         {marker}
       </Stack>
       {children}

@@ -23,7 +23,7 @@ info:
     - **Visibility:** a resource the caller cannot see is `404`, never `403`, so its existence does
       not leak. `403` means the caller can see it but their role does not allow the action.
     - **Time:** ISO 8601 with an offset; returned in UTC.
-  version: 0.30.0
+  version: 0.31.0
 paths:
   /api/v1/invitations/{invitation_id}/preview:
     post:
@@ -835,7 +835,8 @@ paths:
               $ref: '#/components/schemas/InvitationCreate'
       responses:
         '201':
-          description: The invitation and its one-time link
+          description: The invitation and, on an invite-only instance, its one-time
+            link
           content:
             application/json:
               schema:
@@ -892,8 +893,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`INTEGRATION_UNAVAILABLE`: public URL is unset or verified-mode
-            email delivery is unavailable'
+          description: '`INTEGRATION_UNAVAILABLE`: public URL is unset'
           content:
             application/json:
               schema:
