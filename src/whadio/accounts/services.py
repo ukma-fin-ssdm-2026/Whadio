@@ -21,6 +21,7 @@ from ..audit.services import (
 from ..shared.errors import Failure, RateLimitError, UseCaseError
 from ..shared.pagination import ListWindow
 from ..shared.text import display_text
+from .attempts import FailedAttempts
 from .contracts import UserProfile
 from .enums import InvitationRole, NotesTemplate, RegistrationMode, SessionKind, WorkspaceRole
 from .models import User
@@ -29,9 +30,11 @@ from .repositories import (
     IExpiredSessionRepository,
     IIdentityRepository,
     IInvitationRepository,
+    IInvitationTokens,
     IMcpKeyRepository,
     IMembershipRepository,
     InvitationIssue,
+    InvitationNames,
     IRegistrationRepository,
     ISessionRepository,
     IWorkspaceRepository,
@@ -126,13 +129,26 @@ class SignedIn:
 
 
 class SignInService:
-    def __init__(self, sessions: ISessionRepository, passwords: IPasswordHasher) -> None:
+    def __init__(
+        self,
+        sessions: ISessionRepository,
+        passwords: IPasswordHasher,
+        attempts: FailedAttempts,
+    ) -> None:
         self._sessions: ISessionRepository = sessions
         self._passwords: IPasswordHasher = passwords
+        self._attempts: FailedAttempts = attempts
 
     async def sign_in(
-        self, email: str, password: str, kind: SessionKind, now: datetime
+        self,
+        email: str,
+        password: str,
+        kind: SessionKind,
+        now: datetime,
+        *,
+        address: str,
     ) -> SignedIn:
+        self._attempts.attempt(address, now)
         user = await self._sessions.by_email(email)
         # Argon2 takes tens of milliseconds of CPU, so it runs off the event loop.
         if user is None:
@@ -141,6 +157,7 @@ class SignInService:
             raise UseCaseError(Failure.INVALID_CREDENTIALS)
         if not await asyncio.to_thread(self._passwords.verify, user.password_hash, password):
             raise UseCaseError(Failure.INVALID_CREDENTIALS)
+        self._attempts.forgive(address, now)
         await self._sessions.end_expired_sessions(user.user_id, now)
         token = secrets.token_urlsafe(32)
         expires_at = now + SESSION_LIFETIMES[kind]
@@ -272,10 +289,50 @@ class IssuedInvitation:
     replaced: bool
 
     def url(self, public_url: str) -> str:
-        return (
-            f"{public_url.rstrip('/')}/invitations/{self.invitation.invitation_id}"
-            f"#token={self.token}"
-        )
+        return _invitation_url(public_url, self.invitation.invitation_id, self.token)
+
+
+@dataclass(frozen=True, slots=True)
+class RenewedInvitation:
+    email: str
+    invitation_id: UUID
+    token: str = field(repr=False)
+    names: InvitationNames
+
+    def url(self, public_url: str) -> str:
+        return _invitation_url(public_url, self.invitation_id, self.token)
+
+
+def _invitation_url(public_url: str, invitation_id: UUID, token: str) -> str:
+    return f"{public_url.rstrip('/')}/invitations/{invitation_id}#token={token}"
+
+
+class InvitationRenewal:
+    def __init__(self, invitations: IInvitationTokens) -> None:
+        self._invitations: IInvitationTokens = invitations
+
+    async def renew(
+        self, invitation_id: UUID, issued_at: datetime, now: datetime
+    ) -> RenewedInvitation | None:
+        """Give the link issued at `issued_at` a new token; None once it can no longer be used.
+
+        That is once the invitation was answered, cancelled, issued again or has expired, or its
+        inviter is no longer a Moderator or Owner of the workspace. The names the email shows
+        are read in the same transaction.
+        """
+        invitation = await self._invitations.lock(invitation_id)
+        if (
+            invitation is None
+            or invitation.created_at != issued_at
+            or not invitation.link_active(now)
+        ):
+            return None
+        names = await self._invitations.names(invitation_id)
+        if names is None:
+            return None
+        token = secrets.token_urlsafe(32)
+        await self._invitations.replace_token(invitation_id, generated_token_hash(token))
+        return RenewedInvitation(invitation.invited_email, invitation_id, token, names)
 
 
 @dataclass(frozen=True, slots=True)

@@ -13,6 +13,7 @@ from ..audit.enums import AuditAction
 from ..audit.models import AuditEvent
 from ..audit.services import AuditWriter
 from ..shared.errors import Failure, UseCaseError
+from .attempts import FailedAttempts
 from .enums import NotesTemplate, SessionKind, WorkspaceRole
 from .models import PendingRegistration, Session, User, Workspace, WorkspaceMembership
 from .passwords import Argon2PasswordHasher
@@ -59,7 +60,11 @@ async def workspace_of(session: AsyncSession, owner: UUID) -> UUID:
 
 
 def sign_ins(session: AsyncSession) -> SignInService:
-    return SignInService(SessionRepository(session), Argon2PasswordHasher())
+    return SignInService(
+        SessionRepository(session),
+        Argon2PasswordHasher(),
+        FailedAttempts(10, timedelta(minutes=15)),
+    )
 
 
 class FakeContent:
@@ -98,7 +103,9 @@ def test_sign_in_starts_a_session_its_token_finds(async_database: AsyncDatabase)
     # Arrange
     async def scenario(session: AsyncSession) -> bool:
         user = await AsyncDatabase.add_account(session, PASSWORD)
-        signed = await sign_ins(session).sign_in(user.email, PASSWORD, SessionKind.BROWSER, NOW)
+        signed = await sign_ins(session).sign_in(
+            user.email, PASSWORD, SessionKind.BROWSER, NOW, address="203.0.113.7"
+        )
         found = await IdentityService(IdentityRepository(session)).session_user(
             signed.token, SessionKind.BROWSER, NOW + timedelta(hours=1)
         )
@@ -117,7 +124,7 @@ def test_sign_in_finds_the_address_whatever_its_case(async_database: AsyncDataba
             session, PASSWORD, f"Alice.{uuid4().hex}@Example.test"
         )
         signed = await sign_ins(session).sign_in(
-            user.email.upper(), PASSWORD, SessionKind.BROWSER, NOW
+            user.email.upper(), PASSWORD, SessionKind.BROWSER, NOW, address="203.0.113.7"
         )
         return signed.user.user_id == user.user_id
 
@@ -132,7 +139,9 @@ def test_wrong_password_is_refused(async_database: AsyncDatabase) -> None:
     async def scenario(session: AsyncSession) -> Failure | None:
         user = await AsyncDatabase.add_account(session, PASSWORD)
         return await refusal(
-            sign_ins(session).sign_in(user.email, "wrong", SessionKind.BROWSER, NOW)
+            sign_ins(session).sign_in(
+                user.email, "wrong", SessionKind.BROWSER, NOW, address="203.0.113.7"
+            )
         )
 
     # Act
@@ -145,7 +154,9 @@ def test_unknown_address_is_refused_the_same_way(async_database: AsyncDatabase) 
     # Arrange
     async def scenario(session: AsyncSession) -> Failure | None:
         return await refusal(
-            sign_ins(session).sign_in(f"{uuid4()}@example.test", PASSWORD, SessionKind.BROWSER, NOW)
+            sign_ins(session).sign_in(
+                f"{uuid4()}@example.test", PASSWORD, SessionKind.BROWSER, NOW, address="203.0.113.7"
+            )
         )
 
     # Act
@@ -158,7 +169,11 @@ def test_failed_sign_in_starts_no_session(async_database: AsyncDatabase) -> None
     # Arrange
     async def scenario(session: AsyncSession) -> int | None:
         user = await AsyncDatabase.add_account(session, PASSWORD)
-        await refusal(sign_ins(session).sign_in(user.email, "wrong", SessionKind.BROWSER, NOW))
+        await refusal(
+            sign_ins(session).sign_in(
+                user.email, "wrong", SessionKind.BROWSER, NOW, address="203.0.113.7"
+            )
+        )
         return await session.scalar(
             select(func.count()).select_from(Session).where(Session.user_id == user.user_id)
         )
@@ -179,7 +194,9 @@ def test_session_ends_after_its_lifetime(
     # Arrange
     async def scenario(session: AsyncSession) -> tuple[bool, bool]:
         user = await AsyncDatabase.add_account(session, PASSWORD)
-        signed = await sign_ins(session).sign_in(user.email, PASSWORD, kind, NOW)
+        signed = await sign_ins(session).sign_in(
+            user.email, PASSWORD, kind, NOW, address="203.0.113.7"
+        )
         identities = IdentityService(IdentityRepository(session))
         before = await identities.session_user(
             signed.token, kind, NOW + lifetime - timedelta(seconds=1)
@@ -197,7 +214,9 @@ def test_extension_token_is_not_a_browser_session(async_database: AsyncDatabase)
     # Arrange
     async def scenario(session: AsyncSession) -> bool:
         user = await AsyncDatabase.add_account(session, PASSWORD)
-        signed = await sign_ins(session).sign_in(user.email, PASSWORD, SessionKind.EXTENSION, NOW)
+        signed = await sign_ins(session).sign_in(
+            user.email, PASSWORD, SessionKind.EXTENSION, NOW, address="203.0.113.7"
+        )
         found = await IdentityService(IdentityRepository(session)).session_user(
             signed.token, SessionKind.BROWSER, NOW
         )
@@ -213,9 +232,15 @@ def test_sign_in_clears_the_accounts_expired_sessions(async_database: AsyncDatab
     # Arrange
     async def scenario(session: AsyncSession) -> int | None:
         user = await AsyncDatabase.add_account(session, PASSWORD)
-        await sign_ins(session).sign_in(user.email, PASSWORD, SessionKind.EXTENSION, NOW)
         await sign_ins(session).sign_in(
-            user.email, PASSWORD, SessionKind.BROWSER, NOW + timedelta(days=2)
+            user.email, PASSWORD, SessionKind.EXTENSION, NOW, address="203.0.113.7"
+        )
+        await sign_ins(session).sign_in(
+            user.email,
+            PASSWORD,
+            SessionKind.BROWSER,
+            NOW + timedelta(days=2),
+            address="203.0.113.7",
         )
         return await session.scalar(
             select(func.count()).select_from(Session).where(Session.user_id == user.user_id)
@@ -231,9 +256,11 @@ def test_sign_out_ends_every_presented_session(async_database: AsyncDatabase) ->
     # Arrange
     async def scenario(session: AsyncSession) -> list[bool]:
         user = await AsyncDatabase.add_account(session, PASSWORD)
-        browser = await sign_ins(session).sign_in(user.email, PASSWORD, SessionKind.BROWSER, NOW)
+        browser = await sign_ins(session).sign_in(
+            user.email, PASSWORD, SessionKind.BROWSER, NOW, address="203.0.113.7"
+        )
         extension = await sign_ins(session).sign_in(
-            user.email, PASSWORD, SessionKind.EXTENSION, NOW
+            user.email, PASSWORD, SessionKind.EXTENSION, NOW, address="203.0.113.7"
         )
         await sign_ins(session).sign_out([browser.token, extension.token])
         identities = IdentityService(IdentityRepository(session))
@@ -252,7 +279,9 @@ def test_session_token_is_stored_only_hashed(async_database: AsyncDatabase) -> N
     # Arrange
     async def scenario(session: AsyncSession) -> bool:
         user = await AsyncDatabase.add_account(session, PASSWORD)
-        signed = await sign_ins(session).sign_in(user.email, PASSWORD, SessionKind.BROWSER, NOW)
+        signed = await sign_ins(session).sign_in(
+            user.email, PASSWORD, SessionKind.BROWSER, NOW, address="203.0.113.7"
+        )
         stored = await session.scalars(
             select(Session.token_hash).where(Session.user_id == user.user_id)
         )

@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import Select, and_, delete, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -535,6 +535,24 @@ class IInvitationRepository(Protocol):
     ) -> tuple[WorkspaceInvitation, bool] | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class InvitationNames:
+    workspace_name: str
+    inviter_name: str
+
+
+class IInvitationTokens(Protocol):
+    async def lock(self, invitation_id: UUID, /) -> WorkspaceInvitation | None:
+        """Lock the invitation for the caller's transaction and read it after the lock."""
+        ...
+
+    async def names(self, invitation_id: UUID, /) -> InvitationNames | None:
+        """The workspace's name and the inviter's display name; None once either is gone."""
+        ...
+
+    async def replace_token(self, invitation_id: UUID, token_hash: str, /) -> None: ...
+
+
 class InvitationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session: AsyncSession = session
@@ -619,20 +637,9 @@ class InvitationRepository:
         return self._read(invitation, issue.inviter_role), replaced
 
     async def pending(self, workspace_id: UUID, page: ListWindow) -> list[WorkspaceInvitation]:
-        inviter = aliased(WorkspaceMembership)
-        statement = (
-            select(Invitation, inviter.role)
-            .outerjoin(
-                inviter,
-                and_(
-                    inviter.workspace_id == Invitation.workspace_id,
-                    inviter.user_id == Invitation.invited_by_user_id,
-                ),
-            )
-            .where(
-                Invitation.workspace_id == workspace_id,
-                Invitation.status == InvitationStatus.PENDING,
-            )
+        statement = self._with_inviter_role().where(
+            Invitation.workspace_id == workspace_id,
+            Invitation.status == InvitationStatus.PENDING,
         )
         if page.after is not None:
             created_at = datetime.fromisoformat(page.after.key)
@@ -653,17 +660,9 @@ class InvitationRepository:
     async def cancel(
         self, workspace_id: UUID, invitation_id: UUID, now: datetime
     ) -> tuple[WorkspaceInvitation, bool] | None:
-        inviter = aliased(WorkspaceMembership)
         found = (
             await self._session.execute(
-                select(Invitation, inviter.role)
-                .outerjoin(
-                    inviter,
-                    and_(
-                        inviter.workspace_id == Invitation.workspace_id,
-                        inviter.user_id == Invitation.invited_by_user_id,
-                    ),
-                )
+                self._with_inviter_role()
                 .where(
                     Invitation.workspace_id == workspace_id,
                     Invitation.invitation_id == invitation_id,
@@ -680,6 +679,53 @@ class InvitationRepository:
             invitation.responded_at = now
             await self._session.flush()
         return self._read(invitation, inviter_role), was_pending
+
+    async def lock(self, invitation_id: UUID) -> WorkspaceInvitation | None:
+        found = (
+            await self._session.execute(
+                self._with_inviter_role()
+                .where(Invitation.invitation_id == invitation_id)
+                .with_for_update(of=Invitation)
+                .execution_options(populate_existing=True)
+            )
+        ).one_or_none()
+        if found is None:
+            return None
+        invitation, inviter_role = found
+        return self._read(invitation, inviter_role)
+
+    async def names(self, invitation_id: UUID) -> InvitationNames | None:
+        found = (
+            await self._session.execute(
+                select(Workspace.name, User.name)
+                .select_from(Invitation)
+                .join(Workspace, Workspace.workspace_id == Invitation.workspace_id)
+                .join(User, User.user_id == Invitation.invited_by_user_id)
+                .where(Invitation.invitation_id == invitation_id)
+            )
+        ).one_or_none()
+        if found is None:
+            return None
+        workspace_name, inviter_name = found
+        return InvitationNames(workspace_name, inviter_name)
+
+    async def replace_token(self, invitation_id: UUID, token_hash: str) -> None:
+        await self._session.execute(
+            update(Invitation)
+            .where(Invitation.invitation_id == invitation_id)
+            .values(token_hash=token_hash)
+        )
+
+    @staticmethod
+    def _with_inviter_role() -> Select[Invitation, WorkspaceRole]:
+        inviter = aliased(WorkspaceMembership)
+        return select(Invitation, inviter.role).outerjoin(
+            inviter,
+            and_(
+                inviter.workspace_id == Invitation.workspace_id,
+                inviter.user_id == Invitation.invited_by_user_id,
+            ),
+        )
 
     @staticmethod
     def _read(invitation: Invitation, inviter_role: WorkspaceRole | None) -> WorkspaceInvitation:

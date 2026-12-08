@@ -23,11 +23,12 @@ from .services import (
     DeliveryUnit,
     IAccountLinks,
     IDeliveryTransactions,
+    InvitationLinkMail,
     IRecipientDirectory,
     Recipient,
 )
 from .smtp import IMailSender, OutgoingMail
-from .templates import AccountLinkNotice, Notice, NoticeKind
+from .templates import AccountLinkNotice, InvitationLinkNotice, Notice, NoticeKind
 
 
 class RecordingMailSender(IMailSender):
@@ -180,12 +181,19 @@ NO_WINDOW: Final = timedelta(0)
 
 
 class FixedAccountLinks(IAccountLinks):
-    """Answers every renewal with `mail`; None stands for a used, reissued or expired link."""
+    """Answers every renewal with `mail`, or `invitation` for an invitation link.
+
+    None stands for a link that can no longer be used.
+    """
 
     def __init__(
-        self, mail: AccountLinkMail | None = None, email_window: timedelta = NO_WINDOW
+        self,
+        mail: AccountLinkMail | None = None,
+        email_window: timedelta = NO_WINDOW,
+        invitation: InvitationLinkMail | None = None,
     ) -> None:
         self.mail: AccountLinkMail | None = mail
+        self.invitation: InvitationLinkMail | None = invitation
         self.renewed: list[AccountLinkNotice] = []
         self._email_window: timedelta = email_window
 
@@ -198,6 +206,11 @@ class FixedAccountLinks(IAccountLinks):
     async def renew(self, notice: AccountLinkNotice) -> AccountLinkMail | None:
         self.renewed.append(notice)
         return self.mail
+
+    @override
+    async def renew_invitation(self, notice: InvitationLinkNotice) -> InvitationLinkMail | None:
+        del notice
+        return self.invitation
 
 
 class InMemoryDeliveryTransactions(IDeliveryTransactions):

@@ -156,6 +156,7 @@ _FAILURE_MESSAGES: Final[Mapping[Failure, str]] = {
     Failure.ALREADY_MEMBER: "This email address already belongs to a workspace member",
     Failure.INVITATION_LIMIT: "You have issued too many invitations; try again later",
     Failure.INVITATION_COOLDOWN: "This email address was invited recently; try again later",
+    Failure.RATE_LIMITED: "Too many sign-in attempts; retry later",
     Failure.INVITATION_NOT_PENDING: "This invitation is no longer pending",
     Failure.OWNER_IMMUTABLE: "The Owner can be neither re-roled nor removed",
     Failure.RESTRICTED_MEETING_REQUIRES_RECIPIENT: (
@@ -236,6 +237,7 @@ def _describe(exc: Exception) -> tuple[int, ErrorCode, str, list[ErrorDetail]]:
                 Failure.RECORDING_DELETED: 410,
                 Failure.INVITATION_LIMIT: 429,
                 Failure.INVITATION_COOLDOWN: 429,
+                Failure.RATE_LIMITED: 429,
             }
             status = statuses.get(exc.code, 409)
             return status, ErrorCode(exc.code.value), _FAILURE_MESSAGES[exc.code], []

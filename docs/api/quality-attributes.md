@@ -29,9 +29,11 @@ Whadio stores recordings, transcripts and notes of private meetings, so confiden
 ## Known Gaps
 
 - **Authorization (NFR-007):** stored workspace roles, meeting restrictions and sharing decisions are enforced across the API, recording, export and MCP paths. The remaining gap is a single system-level authorization-matrix run against the deployed stack.
-- **MCP (NFR-009):** the read-only `/mcp/` endpoint requires a personal MCP key, stored hashed, and applies the same meeting access policy as HTTP. Authentication rate limiting remains a tracked security follow-up.
+- **MCP (NFR-009):** the read-only `/mcp/` endpoint requires a personal MCP key, stored hashed, and applies the same meeting access policy as HTTP. Failed authentications are rate-limited per client address.
 - **Availability (reliability):** there is no measured availability target because no public instance is deployed yet. Once deployed, `/health` supports the target "availability ≥ 99% per week, polled every minute; fails above 100 minutes of total downtime in 7 days".
 
 ## AI Usage
 
 This document was prepared with the assistance of Claude Code (Claude Opus 5.5). The targets derive from the non-functional requirements in [`../requirements/requirements.md`](../requirements/requirements.md) and the Lab 4 task. The authors reviewed and edited the content, and the document is reviewed through a pull request before merging.
+
+Claude Code updated the MCP line for the failed-authentication limits of #89.

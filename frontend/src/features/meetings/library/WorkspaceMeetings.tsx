@@ -1,7 +1,20 @@
-import { Button, Stack } from "@mui/material";
+import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
+import {
+  Box,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  Stack,
+  TextField,
+  useMediaQuery,
+  useTheme,
+} from "@mui/material";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Schemas } from "@/shared/api/types";
+import { countOf } from "@/shared/lib/plural";
 import { folderQueries } from "../api/folders";
 import { meetingQueries } from "../api/meetings";
 import { recordedRange } from "../dateRange";
@@ -46,64 +59,182 @@ export function WorkspaceMeetings({
   onClear,
 }: WorkspaceMeetingsProps) {
   const { draft, type } = useNameDraft(name, onName);
+  const theme = useTheme();
+  const isPhone = useMediaQuery(theme.breakpoints.down("sm"), { noSsr: true });
+  const [folderPickerOpen, setFolderPickerOpen] = useState(false);
+  const [folderSearch, setFolderSearch] = useState("");
   const range = recordedRange(from, to);
-  const unordered = range === "unordered";
+  const rangeUnordered = range === "unordered";
   const folders = useQuery(folderQueries.list(workspaceId));
   // A link can name a deleted or malformed folder; it waits for the list and then falls back to all.
   const knownFolder = folders.data?.some((folder) => folder.id === folderId) === true;
   const shownFolderId = knownFolder ? folderId : null;
+  const hasFilters = draft.trim() !== "" || stateFilter !== "all" || from !== "" || to !== "";
+  const selectedFolderId = shownFolderId;
+  const hasGlobalFilters = selectedFolderId === null && hasFilters;
+  const visibleFolders = useMemo(
+    () =>
+      folders.data?.filter((folder) =>
+        folder.name.toLocaleLowerCase().includes(folderSearch.trim().toLocaleLowerCase()),
+      ),
+    [folders.data, folderSearch],
+  );
   const meetings = useInfiniteQuery({
-    ...meetingQueries.list(workspaceId, name, shownFolderId, unordered ? {} : range),
-    enabled: !unordered && (folderId === null || !folders.isPending),
+    ...meetingQueries.list(workspaceId, name, selectedFolderId, rangeUnordered ? {} : range),
+    enabled: !rangeUnordered && (folderId === null || !folders.isPending),
     placeholderData: keepPreviousData,
   });
   useEffect(() => {
-    if (folders.isSuccess && folderId !== null && !knownFolder) onFolder(null);
+    if (folders.isSuccess && folderId !== null && !knownFolder) {
+      onFolder(null);
+    }
   }, [folders.isSuccess, folderId, knownFolder, onFolder]);
 
+  const selectFolder = (nextFolderId: string | null) => {
+    onFolder(nextFolderId);
+    setFolderPickerOpen(false);
+    setFolderSearch("");
+  };
+
+  const selectedFolder = folders.data?.find((folder) => folder.id === selectedFolderId);
+  const folderPickerLabel = hasGlobalFilters
+    ? "All folders (filtered)"
+    : (selectedFolder?.name ?? "All meetings");
+  const selectedFolderCount =
+    selectedFolder?.meeting_count ??
+    folders.data?.reduce((total, folder) => total + folder.meeting_count, 0) ??
+    0;
+  const folderPickerAccessibleName = hasFilters
+    ? `Change folder (current: ${folderPickerLabel})`
+    : `Change folder (current: ${folderPickerLabel}, ${countOf(selectedFolderCount, "meeting")})`;
+  const folderNames = useMemo(
+    () => new Map(folders.data?.map((folder) => [folder.id, folder.name]) ?? []),
+    [folders.data],
+  );
+
   return (
-    <Stack sx={{ gap: 3 }}>
-      <WorkspaceFolders
-        workspaceId={workspaceId}
-        role={workspaceRole}
-        folders={folders.data ?? []}
-        selectedFolderId={shownFolderId}
-        loading={folders.isPending}
-        error={folders.error?.message}
-        onSelect={onFolder}
-      />
-      <MeetingLibrary
-        title={
-          folders.data?.find((folder) => folder.id === shownFolderId)?.name ?? "Workspace library"
-        }
-        meetings={unordered ? [] : (meetings.data ?? [])}
-        loading={!unordered && meetings.isPending}
-        error={unordered ? undefined : meetings.error?.message}
-        selectedMeetingId={selectedMeetingId}
-        onMeeting={onMeeting}
-        footer={
-          !unordered &&
-          meetings.hasNextPage && (
-            <Button
-              disabled={meetings.isFetchingNextPage}
-              onClick={() => meetings.fetchNextPage()}
-              sx={{ alignSelf: "center" }}
-            >
-              {meetings.isFetchingNextPage ? "Loading..." : "Load more"}
-            </Button>
-          )
-        }
-        query={draft}
-        stateFilter={stateFilter}
-        onQuery={type}
-        onStateFilter={onStateFilter}
-        from={from}
-        to={to}
-        rangeUnordered={unordered}
-        onFrom={onFrom}
-        onTo={onTo}
-        onClear={onClear}
-      />
-    </Stack>
+    <>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "minmax(0, 1fr)", sm: "240px minmax(0, 1fr)" },
+          alignItems: "start",
+          gap: { xs: 1.5, sm: 3 },
+        }}
+      >
+        <Box
+          sx={{
+            display: { xs: "none", sm: "block" },
+            position: "sticky",
+            top: 2,
+            maxHeight: "calc(100vh - 104px)",
+            overflowY: "auto",
+          }}
+        >
+          <WorkspaceFolders
+            workspaceId={workspaceId}
+            role={workspaceRole}
+            folders={folders.data ?? []}
+            selectedFolderId={selectedFolderId}
+            loading={folders.isPending}
+            error={folders.error?.message}
+            onSelect={selectFolder}
+          />
+        </Box>
+
+        <Button
+          variant="outlined"
+          onClick={() => setFolderPickerOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={folderPickerOpen}
+          aria-label={folderPickerAccessibleName}
+          sx={{
+            display: { xs: "flex", sm: "none" },
+            justifyContent: "space-between",
+            textAlign: "left",
+          }}
+        >
+          <Stack>
+            <span>{folderPickerLabel}</span>
+            {!hasFilters && <span>{countOf(selectedFolderCount, "meeting")}</span>}
+          </Stack>
+          <span aria-hidden="true">Change</span>
+        </Button>
+
+        <Box sx={{ minWidth: 0, gridColumn: { xs: "1", sm: "2" } }}>
+          <MeetingLibrary
+            title={hasGlobalFilters ? "All folders" : (selectedFolder?.name ?? "All meetings")}
+            meetings={rangeUnordered ? [] : (meetings.data ?? [])}
+            folderName={hasGlobalFilters ? (id) => folderNames.get(id) : undefined}
+            loading={!rangeUnordered && meetings.isPending}
+            error={rangeUnordered ? undefined : meetings.error?.message}
+            selectedMeetingId={selectedMeetingId}
+            onMeeting={onMeeting}
+            footer={
+              !rangeUnordered &&
+              meetings.hasNextPage && (
+                <Button
+                  disabled={meetings.isFetchingNextPage}
+                  onClick={() => meetings.fetchNextPage()}
+                  sx={{ alignSelf: "center" }}
+                >
+                  {meetings.isFetchingNextPage ? "Loading..." : "Load more"}
+                </Button>
+              )
+            }
+            query={draft}
+            stateFilter={stateFilter}
+            from={from}
+            to={to}
+            rangeUnordered={rangeUnordered}
+            filtersBelowTitle
+            onQuery={type}
+            onStateFilter={onStateFilter}
+            onFrom={onFrom}
+            onTo={onTo}
+            onClear={onClear}
+          />
+        </Box>
+      </Box>
+
+      <Dialog
+        open={isPhone && folderPickerOpen}
+        onClose={() => setFolderPickerOpen(false)}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby="workspace-folder-picker-title"
+      >
+        <DialogTitle id="workspace-folder-picker-title" sx={{ pr: 7 }}>
+          Choose a folder
+          <IconButton
+            aria-label="Close folder picker"
+            onClick={() => setFolderPickerOpen(false)}
+            sx={{ position: "absolute", right: 8, top: 8 }}
+          >
+            <CloseRoundedIcon />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent dividers sx={{ maxHeight: "min(70vh, 36rem)" }}>
+          <TextField
+            fullWidth
+            autoFocus
+            label="Filter folders"
+            value={folderSearch}
+            onChange={(event) => setFolderSearch(event.target.value)}
+            sx={{ mb: 1 }}
+          />
+          <WorkspaceFolders
+            workspaceId={workspaceId}
+            role={workspaceRole}
+            folders={folders.data ?? []}
+            visibleFolders={visibleFolders}
+            selectedFolderId={selectedFolderId}
+            loading={folders.isPending}
+            error={folders.error?.message}
+            onSelect={selectFolder}
+          />
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

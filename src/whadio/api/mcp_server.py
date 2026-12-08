@@ -10,11 +10,12 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..accounts.attempts import FailedAttempts
 from ..accounts.repositories import IdentityRepository, MembershipRepository
 from ..accounts.services import IdentityService, WorkspaceMembershipService
 from ..meetings.contracts import MeetingFilter
 from ..shared.database import IUseCaseTransactions
-from ..shared.errors import UseCaseError
+from ..shared.errors import RateLimitError, UseCaseError
 from .composition import content_audit, meeting_service
 from .meetings.views import notes_read, transcript_read
 
@@ -27,23 +28,37 @@ class MeetingBrief(BaseModel):
     processing_state: str = Field(description="queued, processing, processed or failed")
 
 
-async def _identity(session: AsyncSession) -> UUID:
-    authorization = get_http_request().headers.get("Authorization", "")
-    scheme, _, token = authorization.partition(" ")
-    if scheme.casefold() != "bearer" or not token:
-        raise ToolError("Authentication required")
-    user = await IdentityService(IdentityRepository(session)).mcp_user(token, datetime.now(UTC))
+async def _identity(session: AsyncSession, attempts: FailedAttempts) -> UUID:
+    request = get_http_request()
+    address = "" if request.client is None else request.client.host
+    now = datetime.now(UTC)
+    try:
+        attempts.attempt(address, now)
+    except RateLimitError as error:
+        raise ToolError(
+            f"Too many failed authentications; retry in {error.retry_after} seconds"
+        ) from None
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    user = (
+        await IdentityService(IdentityRepository(session)).mcp_user(token, now)
+        if scheme.casefold() == "bearer" and token
+        else None
+    )
     if user is None:
         raise ToolError("Authentication required")
+    attempts.forgive(address, now)
     return user.user_id
 
 
 async def _find(
-    database: Callable[[], IUseCaseTransactions], query: str | None, limit: int
+    database: Callable[[], IUseCaseTransactions],
+    attempts: FailedAttempts,
+    query: str | None,
+    limit: int,
 ) -> list[MeetingBrief]:
     try:
         async with database().transaction() as session:
-            user_id = await _identity(session)
+            user_id = await _identity(session, attempts)
             service = meeting_service(session, content_audit(session))
             found: list[MeetingBrief] = []
             memberships = WorkspaceMembershipService(MembershipRepository(session))
@@ -65,7 +80,9 @@ async def _find(
         raise ToolError(error.code.value) from None
 
 
-def build_mcp_server(database: Callable[[], IUseCaseTransactions]) -> FastMCP:
+def build_mcp_server(
+    database: Callable[[], IUseCaseTransactions], attempts: FailedAttempts
+) -> FastMCP:
     read_only = ToolAnnotations(read_only_hint=True, idempotent_hint=True, open_world_hint=False)
     mcp = FastMCP(
         "Whadio",
@@ -78,7 +95,7 @@ def build_mcp_server(database: Callable[[], IUseCaseTransactions]) -> FastMCP:
         limit: Annotated[int, Field(ge=1, le=50, description="Maximum number of meetings")] = 20,
     ) -> list[MeetingBrief]:
         """List the key owner's accessible meetings, newest first."""
-        return await _find(database, None, limit)
+        return await _find(database, attempts, None, limit)
 
     @mcp.tool(annotations=read_only)
     async def search_meetings(
@@ -87,7 +104,7 @@ def build_mcp_server(database: Callable[[], IUseCaseTransactions]) -> FastMCP:
         ],
     ) -> list[MeetingBrief]:
         """Search accessible meeting names, newest first."""
-        return await _find(database, query, 50)
+        return await _find(database, attempts, query, 50)
 
     @mcp.tool(annotations=read_only)
     async def get_transcript(
@@ -96,7 +113,7 @@ def build_mcp_server(database: Callable[[], IUseCaseTransactions]) -> FastMCP:
         """Read the current transcript with its edited marker and original revision id."""
         try:
             async with database().transaction() as session:
-                user_id = await _identity(session)
+                user_id = await _identity(session, attempts)
                 return transcript_read(
                     await meeting_service(session, content_audit(session)).transcript(
                         user_id, meeting_id
@@ -112,7 +129,7 @@ def build_mcp_server(database: Callable[[], IUseCaseTransactions]) -> FastMCP:
         """Read all notes versions with their context snapshots."""
         try:
             async with database().transaction() as session:
-                user_id = await _identity(session)
+                user_id = await _identity(session, attempts)
                 return [
                     note.model_dump_json()
                     for note in notes_read(
