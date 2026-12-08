@@ -23,7 +23,7 @@ info:
     - **Visibility:** a resource the caller cannot see is `404`, never `403`, so its existence does
       not leak. `403` means the caller can see it but their role does not allow the action.
     - **Time:** ISO 8601 with an offset; returned in UTC.
-  version: 0.27.0
+  version: 0.28.0
 paths:
   /api/v1/invitations/{invitation_id}/preview:
     post:
@@ -322,6 +322,13 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 'RATE_LIMITED: too many registration and reset requests from
+            this address; see `Retry-After`'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '503':
           description: 'INTEGRATION_UNAVAILABLE: email delivery or the database is
             unconfigured'
@@ -421,6 +428,13 @@ paths:
         '422':
           description: '`VALIDATION_ERROR`: a parameter or field is invalid; `details`
             names each'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 'RATE_LIMITED: too many registration and reset requests from
+            this address; see `Retry-After`'
           content:
             application/json:
               schema:
@@ -871,7 +885,8 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '429':
-          description: '`INVITATION_LIMIT` or `INVITATION_COOLDOWN`; see `Retry-After`'
+          description: '`INVITATION_LIMIT`, `INVITATION_COOLDOWN`, or `RATE_LIMITED`
+            for too many invitations from this address; see `Retry-After`'
           content:
             application/json:
               schema:

@@ -882,6 +882,15 @@ test("a processing meeting with no transcript yet shows no alert", async () => {
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
+test("a processing meeting with no transcript yet hides search and the zero count", async () => {
+  // Act
+  await watchUntranscribedMeeting();
+
+  // Assert
+  expect(screen.queryByPlaceholderText("Search transcript")).not.toBeInTheDocument();
+  expect(screen.queryByText("0")).not.toBeInTheDocument();
+});
+
 test("leaving processing never claims there is no transcript while it is asked for", async () => {
   // Arrange
   const { rerender } = await watchUntranscribedMeeting();

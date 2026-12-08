@@ -35,6 +35,8 @@ router = APIRouter(tags=["accounts"])
             400: DOC_MALFORMED,
             403: "INVITE_ONLY_INSTANCE: the operator runs the instance invite-only",
             422: DOC_INVALID,
+            429: "RATE_LIMITED: too many registration and reset requests from this address; "
+            "see `Retry-After`",
             503: "INTEGRATION_UNAVAILABLE: email delivery or the database is unconfigured",
         }
     ),
