@@ -136,6 +136,18 @@ sudo infra/gpu-host/setup.sh init --vm-host VM_IP --known-hosts ~/whadio-vm.know
 It prints a command with the new public key. Run that command on the VM in `/opt/whadio`. It
 creates the user `whadio-tunnel` and lets the key forward to the broker and nginx only.
 
+`--web-broker-user`, `whadio-prod` by default, must equal the VM's `RABBITMQ_USER`. If it
+differs, the GPU host's workers drop every real job as forged. With priority 10 they keep the
+queues, so the VM's workers never take over. On the VM, this lists the broker users without
+their passwords, and the user tagged `administrator` is the right name:
+
+```bash
+sudo -iu deploy sh -c 'cd /opt/whadio && docker compose exec rabbitmq rabbitmqctl list_users'
+```
+
+If the name differs, set `RABBITMQ_USER` to it in `/opt/whadio-gpu-host/.env` on the GPU host,
+and run `setup.sh update`.
+
 Then install. `--dedicated-wsl-distro` also cuts the distribution off the Windows drives and
 programs; leave it out on a native Linux machine or in a distribution that you use yourself:
 
