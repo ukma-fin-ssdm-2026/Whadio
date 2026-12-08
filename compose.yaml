@@ -312,6 +312,9 @@ services:
       WHADIO_NOTES__SHUTDOWN_GRACE:
       WHADIO_NOTES__CONSUMER_PRIORITY:
       WHADIO_NOTES__STANDBY:
+      # The web's broker user: a job any other user published is dropped.
+      WHADIO_JOB_PUBLISHER: ${RABBITMQ_USER:-}
+      WHADIO_INSTANCE_URL:
       # Not BASE_URL from .env: that is the host's address, which a container cannot use.
       WHADIO_NOTES__LLM__BASE_URL: ${LLM_RUNTIME_URL:-http://llm-runtime:11434}
 
@@ -344,6 +347,8 @@ services:
       WHADIO_ASR__SHUTDOWN_GRACE:
       WHADIO_ASR__CONSUMER_PRIORITY:
       WHADIO_ASR__STANDBY:
+      WHADIO_JOB_PUBLISHER: ${RABBITMQ_USER:-}
+      WHADIO_INSTANCE_URL:
     volumes:
       - asr-models:/var/cache/huggingface
 

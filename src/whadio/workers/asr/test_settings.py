@@ -77,6 +77,24 @@ def test_settings_read_the_consumer_priority_and_standby_mode(
     assert (asr.consumer_priority, asr.standby) == (10, True)
 
 
+@pytest.mark.parametrize("value", ["", None], ids=["empty", "unset"])
+def test_settings_without_a_job_publisher_or_instance_skip_both_checks(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    # Arrange
+    for name in ("WHADIO_JOB_PUBLISHER", "WHADIO_INSTANCE_URL"):
+        if value is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, value)
+
+    # Act
+    settings = load_asr_worker_settings()
+
+    # Assert
+    assert (settings.job_publisher, settings.instance_url) == (None, None)
+
+
 def test_settings_read_the_candidate_languages_as_a_json_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

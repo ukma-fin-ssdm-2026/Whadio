@@ -24,6 +24,7 @@ class _Consumer:
         self.started: asyncio.Event = asyncio.Event()
 
     async def count(self) -> int:
+        await asyncio.sleep(0)
         if self.broken:
             self.broken -= 1
             raise ConnectionClosed(320, "CONNECTION_FORCED")
@@ -148,6 +149,21 @@ def test_conditions_do_not_see_the_workers_own_cancelled_consumer() -> None:
 
     # Assert
     assert condition.seen == [1]
+
+
+def test_concurrent_decisions_start_one_consumer() -> None:
+    # Arrange
+    consumer = _Consumer(0)
+    gate = ConsumeGate(consumer, ())
+
+    async def decide_twice() -> None:
+        await asyncio.gather(gate.settle(), gate.settle())
+
+    # Act
+    asyncio.run(decide_twice())
+
+    # Assert
+    assert consumer.calls == ["start"]
 
 
 def test_gate_logs_each_change_of_its_decision_once(caplog: pytest.LogCaptureFixture) -> None:

@@ -51,8 +51,14 @@ class ConsumeGate:
         self._consumer: IConsumer = consumer
         self._conditions: Sequence[IConsumeCondition] = conditions
         self._announced: bool | None = None
+        # A job that fails validation settles the gate between two of its checks.
+        self._lock: asyncio.Lock = asyncio.Lock()
 
     async def settle(self) -> None:
+        async with self._lock:
+            await self._settle()
+
+    async def _settle(self) -> None:
         consumer = self._consumer
         # RabbitMQ counts a cancelled consumer until the jobs it was given are settled, and its
         # prefetch limit is per consumer: a new one beside it would exceed the worker's concurrency.

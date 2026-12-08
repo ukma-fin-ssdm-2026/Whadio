@@ -1,6 +1,6 @@
 import asyncio
 import sys
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -13,6 +13,7 @@ from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue
 from pydantic import HttpUrl
 
 from ...contracts.common import JobKind, Transcript
+from ...contracts.fingerprint import JOB_CONTRACTS
 from ...contracts.queues import PROCESSING_RESULTS, TRANSCRIPTION_REQUESTS, QueueSpec
 from ...contracts.transcription import (
     AudioLink,
@@ -22,11 +23,13 @@ from ...contracts.transcription import (
     TranscriptReady,
 )
 from ...shared.broker import BrokerSettings, MessagePublisher, connect, declare_queue
+from .instance import ContractCheck
 from .jobs import IResultMessage, RunFailure, WorkerSpec
 from .supervisor import (
     ConsumerOptions,
     JobSupervisor,
     PublishRetry,
+    SupervisorPolicy,
     WorkerFailedError,
     serve_jobs,
     stop_consuming,
@@ -72,6 +75,8 @@ _OPTIONS = ConsumerOptions(
     concurrency=1, consumer_timeout=timedelta(minutes=1), shutdown_grace=timedelta(seconds=1)
 )
 _RETRY = PublishRetry(first=timedelta(milliseconds=1), longest=timedelta(milliseconds=4))
+_POLICY = SupervisorPolicy(retry=_RETRY)
+_WEB = "whadio-web"
 
 
 class _Journal:
@@ -80,8 +85,9 @@ class _Journal:
 
 
 class _Delivery:
-    def __init__(self, body: bytes, journal: _Journal) -> None:
+    def __init__(self, body: bytes, journal: _Journal, user_id: str | None = _WEB) -> None:
         self.body: bytes = body
+        self.user_id: str | None = user_id
         self._journal: _Journal = journal
 
     async def ack(self) -> None:
@@ -136,17 +142,26 @@ class _Runner:
         self.stopped = True
 
 
-def _supervise(body: bytes, runner: _Runner) -> list[str]:
+def _supervise(
+    body: bytes, runner: _Runner, policy: SupervisorPolicy = _POLICY, user_id: str | None = _WEB
+) -> list[str]:
     journal = _Journal()
-    supervisor = JobSupervisor(_SPEC, runner, _Publisher(journal), retry=_RETRY, now=lambda: _AT)
-    asyncio.run(supervisor.handle(_Delivery(body, journal)))
+    supervisor = JobSupervisor(_SPEC, runner, _Publisher(journal), policy=policy, now=lambda: _AT)
+    asyncio.run(supervisor.handle(_Delivery(body, journal, user_id)))
     return journal.events
+
+
+def _rechecked(*, matches: bool) -> SupervisorPolicy:
+    async def recheck() -> bool:
+        return matches
+
+    return SupervisorPolicy(retry=_RETRY, recheck=recheck)
 
 
 async def _shut_down_during(body: bytes) -> list[str]:
     journal = _Journal()
     supervisor = JobSupervisor(
-        _SPEC, _Runner(blocks=True), _Publisher(journal), retry=_RETRY, now=lambda: _AT
+        _SPEC, _Runner(blocks=True), _Publisher(journal), policy=_POLICY, now=lambda: _AT
     )
     task = asyncio.create_task(supervisor.handle(_Delivery(body, journal)))
     await asyncio.sleep(0.01)
@@ -160,7 +175,7 @@ def _supervise_past_lost_confirmations(
 ) -> tuple[list[str], dict[str, list[UUID]]]:
     journal = _Journal()
     publisher = _Publisher(journal, unconfirmed, lost)
-    supervisor = JobSupervisor(_SPEC, _Runner(), publisher, retry=_RETRY, now=lambda: _AT)
+    supervisor = JobSupervisor(_SPEC, _Runner(), publisher, policy=_POLICY, now=lambda: _AT)
     asyncio.run(supervisor.handle(_Delivery(_JOB.model_dump_json().encode(), journal)))
     return journal.events, publisher.result_ids
 
@@ -168,7 +183,7 @@ def _supervise_past_lost_confirmations(
 async def _shut_down_while_confirmations_are_lost() -> list[str]:
     journal = _Journal()
     publisher = _Publisher(journal, unconfirmed=sys.maxsize)
-    supervisor = JobSupervisor(_SPEC, _Runner(), publisher, retry=_RETRY, now=lambda: _AT)
+    supervisor = JobSupervisor(_SPEC, _Runner(), publisher, policy=_POLICY, now=lambda: _AT)
     delivery = _Delivery(_JOB.model_dump_json().encode(), journal)
     task = asyncio.create_task(supervisor.handle(delivery))
     await asyncio.sleep(0.01)
@@ -312,6 +327,44 @@ def test_message_that_is_not_a_valid_job_is_dead_lettered_without_running() -> N
 
     # Assert
     assert events == ["reject requeue=False"]
+
+
+@pytest.mark.parametrize("user_id", ["whadio-asr", None])
+def test_message_the_web_did_not_publish_is_dropped_without_running(user_id: str | None) -> None:
+    # Arrange
+    policy = SupervisorPolicy(retry=_RETRY, job_publisher=_WEB)
+
+    # Act
+    events = _supervise(_JOB.model_dump_json().encode(), _Runner(), policy, user_id)
+
+    # Assert
+    assert events == ["ack"]
+
+
+def test_job_the_web_published_runs_when_the_publisher_is_checked() -> None:
+    # Arrange
+    policy = SupervisorPolicy(retry=_RETRY, job_publisher=_WEB)
+
+    # Act
+    events = _supervise(_JOB.model_dump_json().encode(), _Runner(), policy)
+
+    # Assert
+    assert events == ["publish job_started", "publish transcript_ready", "ack"]
+
+
+@pytest.mark.parametrize(
+    ("matches", "expected"),
+    [(False, ["nack requeue=True"]), (True, ["reject requeue=False"])],
+    ids=["contracts-differ", "contracts-match"],
+)
+def test_message_that_is_not_a_valid_job_returns_to_the_queue_only_when_the_contracts_differ(
+    *, matches: bool, expected: list[str]
+) -> None:
+    # Act
+    events = _supervise(b'{"job_id": "not a uuid"}', _Runner(), _rechecked(matches=matches))
+
+    # Assert
+    assert events == expected
 
 
 def test_job_interrupted_by_a_shutdown_goes_back_to_the_queue() -> None:
@@ -487,17 +540,34 @@ class _Failover:
         declared = await self._jobs.declare()
         return declared.consumer_count or 0
 
-    async def until_consumers(self, count: int) -> None:
+    async def ready(self) -> int:
+        declared = await self._jobs.declare()
+        return declared.message_count or 0
+
+    async def until(self, measure: Callable[[], Awaitable[int]], count: int) -> None:
         for _ in range(500):
-            if await self.consumers() == count:
+            if await measure() == count:
                 return
             await asyncio.sleep(0.02)
-        raise AssertionError(f"{self.spec.queue.name} never had {count} consumers")
+        raise AssertionError(f"{self.spec.queue.name} never reached {count}")
+
+    async def until_consumers(self, count: int) -> None:
+        await self.until(self.consumers, count)
 
     async def publish(self) -> UUID:
         job = _JOB.model_copy(update={"job_id": uuid4()})
         await _publish_job(self._channel, self._broker, self.spec, job)
         return job.job_id
+
+    async def publish_invalid(self) -> None:
+        publisher = MessagePublisher(self._channel, self._broker.user, timeout=self._broker.timeout)
+        await publisher.publish(
+            self.spec.queue.name,
+            b'{"job_id": "not a uuid"}',
+            message_id=uuid4(),
+            message_type=_JOB.type,
+            correlation_id="invalid",
+        )
 
     async def next_taken(self) -> tuple[str, UUID]:
         async with asyncio.timeout(20 * _CHECK.total_seconds()):
@@ -653,3 +723,61 @@ def test_standby_worker_finishes_and_acknowledges_the_job_it_holds_when_it_stand
 
     # Assert
     assert taken == expected
+
+
+class _Instance:
+    url: str = "https://whadio.test/"
+
+    def __init__(self) -> None:
+        self.contracts: str = JOB_CONTRACTS
+
+    async def job_contracts(self) -> str:
+        return self.contracts
+
+
+async def _forged_job_outcome(broker: BrokerSettings) -> tuple[bool, int]:
+    async with _failover(broker) as failover:
+        failover.start("worker", replace(_OPTIONS, job_publisher="whadio-web"))
+        await failover.until_consumers(1)
+        await failover.publish()
+        await failover.until(failover.ready, 0)
+        await failover.stop_all()
+        return failover.taken.empty(), await failover.ready()
+
+
+async def _invalid_job_outcome_after_the_contracts_change(
+    broker: BrokerSettings,
+) -> tuple[int, int]:
+    async with _failover(broker) as failover:
+        instance = _Instance()
+        contracts = ContractCheck(instance)
+        failover.start(
+            "worker", replace(_OPTIONS, check_interval=timedelta(minutes=10), contracts=contracts)
+        )
+        await failover.until_consumers(1)
+        instance.contracts = "changed"
+        await failover.publish_invalid()
+        await failover.until_consumers(0)
+        return await failover.consumers(), await failover.ready()
+
+
+@pytest.mark.slow
+def test_worker_drops_a_job_the_web_did_not_publish_without_running_it(
+    rabbitmq_settings: BrokerSettings,
+) -> None:
+    # Act
+    outcome = asyncio.run(_forged_job_outcome(rabbitmq_settings))
+
+    # Assert
+    assert outcome == (True, 0)
+
+
+@pytest.mark.slow
+def test_worker_stops_consuming_and_returns_an_invalid_job_when_the_contracts_changed(
+    rabbitmq_settings: BrokerSettings,
+) -> None:
+    # Act
+    outcome = asyncio.run(_invalid_job_outcome_after_the_contracts_change(rabbitmq_settings))
+
+    # Assert
+    assert outcome == (0, 1)

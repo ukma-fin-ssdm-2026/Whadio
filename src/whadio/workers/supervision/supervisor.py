@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -13,7 +13,8 @@ from ...contracts.common import JobMessage
 from ...contracts.queues import DEAD_LETTERS
 from ...contracts.results import JobStarted
 from ...shared.broker import BrokerSettings, MessagePublisher, connect, declare_queue
-from .gate import ConsumeGate, Standby, keep_deciding
+from .gate import ConsumeGate, IConsumeCondition, Standby, keep_deciding
+from .instance import ContractCheck
 from .jobs import IJobRunner, IResultMessage, WorkerSpec
 
 logger = logging.getLogger(__name__)
@@ -26,6 +27,9 @@ class WorkerFailedError(Exception):
 class IDelivery(Protocol):
     @property
     def body(self) -> bytes: ...
+
+    @property
+    def user_id(self) -> str | None: ...
 
     async def ack(self) -> None: ...
 
@@ -61,6 +65,8 @@ class ConsumerOptions:
     priority: int = 0
     standby: bool = False
     check_interval: timedelta = timedelta(seconds=10)
+    job_publisher: str | None = None
+    contracts: ContractCheck | None = None
 
 
 class _JobConsumer:
@@ -120,6 +126,17 @@ class PublishRetry:
     longest: timedelta = timedelta(seconds=30)
 
 
+@dataclass(frozen=True, slots=True)
+class SupervisorPolicy:
+    """Jobs run only when `job_publisher`, if set, published them. A delivery that is not a valid
+    job is dead-lettered, unless `recheck` returns False: the job contracts changed, the worker
+    stopped consuming, and the delivery goes back to the queue."""
+
+    retry: PublishRetry = field(default_factory=PublishRetry)
+    job_publisher: str | None = None
+    recheck: Callable[[], Awaitable[bool]] | None = None
+
+
 def _utc_now() -> datetime:
     return datetime.now(UTC)
 
@@ -131,19 +148,37 @@ class JobSupervisor[J: JobMessage, R: IResultMessage]:
         runner: IJobRunner[J, R],
         publisher: IResultPublisher,
         *,
-        retry: PublishRetry,
+        policy: SupervisorPolicy,
         now: Callable[[], datetime] = _utc_now,
     ) -> None:
         self._spec: WorkerSpec[J, R] = spec
         self._runner: IJobRunner[J, R] = runner
         self._publisher: IResultPublisher = publisher
-        self._retry: PublishRetry = retry
+        self._policy: SupervisorPolicy = policy
         self._now: Callable[[], datetime] = now
 
     async def handle(self, delivery: IDelivery) -> None:
+        publisher = self._policy.job_publisher
+        if publisher is not None and delivery.user_id != publisher:
+            # Acknowledged, not rejected: a dead letter would carry the forged job to the web.
+            logger.warning(
+                "Dropped a message from %s that the web did not publish", self._spec.queue.name
+            )
+            await delivery.ack()
+            return
         try:
             job = self._spec.job_type.model_validate_json(delivery.body)
         except ValidationError as error:
+            recheck = self._policy.recheck
+            if recheck is not None and not await recheck():
+                logger.warning(
+                    "Returned a message from %s that is not a valid job, as the job contracts "
+                    "differ from the web's (%d problems)",
+                    self._spec.queue.name,
+                    error.error_count(),
+                )
+                await delivery.nack(requeue=True)
+                return
             logger.warning(
                 "Rejected a message from %s that is not a valid job (%d problems)",
                 self._spec.queue.name,
@@ -172,7 +207,7 @@ class JobSupervisor[J: JobMessage, R: IResultMessage]:
         # consumer timeout or a shutdown still ends the wait. Every resend keeps the ID, so
         # Processing drops a copy it applied even after the job has moved on to a newer attempt.
         result_id = uuid4()
-        delay = self._retry.first
+        delay = self._policy.retry.first
         while True:
             try:
                 await self._publisher.publish(message, result_id)
@@ -186,7 +221,7 @@ class JobSupervisor[J: JobMessage, R: IResultMessage]:
             else:
                 return
             await asyncio.sleep(delay.total_seconds())
-            delay = min(delay * 2, self._retry.longest)
+            delay = min(delay * 2, self._policy.retry.longest)
 
 
 async def serve_jobs[J: JobMessage, R: IResultMessage](
@@ -206,7 +241,6 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
         publisher = AmqpResultPublisher(
             MessagePublisher(channel, broker.user, timeout=broker.timeout), spec.results.name
         )
-        supervisor = JobSupervisor(spec, runner, publisher, retry=PublishRetry())
         in_flight: set[asyncio.Task[None]] = set()
         failed = asyncio.Event()
 
@@ -225,7 +259,11 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
 
         await _watch_consumer_cancel(channel, on_consumer_cancelled)
         consumer = _JobConsumer(jobs, on_message, options, in_flight)
-        gate = ConsumeGate(consumer, (Standby(),) if options.standby else ())
+        gate = _gate(consumer, options)
+        policy = SupervisorPolicy(
+            job_publisher=options.job_publisher, recheck=_recheck(gate, options.contracts)
+        )
+        supervisor = JobSupervisor(spec, runner, publisher, policy=policy)
         deciding: asyncio.Task[None] | None = None
         cancelling: asyncio.Task[None] | None = None
         try:
@@ -247,6 +285,27 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
             await _reap(leftover, broker.timeout)
     if failed.is_set():
         raise WorkerFailedError(f"{spec.name} stopped after a failure; the log has its cause")
+
+
+def _gate(consumer: _JobConsumer, options: ConsumerOptions) -> ConsumeGate:
+    conditions: list[IConsumeCondition] = [Standby()] if options.standby else []
+    if options.contracts is not None:
+        conditions.append(options.contracts)
+    return ConsumeGate(consumer, conditions)
+
+
+def _recheck(
+    gate: ConsumeGate, contracts: ContractCheck | None
+) -> Callable[[], Awaitable[bool]] | None:
+    if contracts is None:
+        return None
+
+    async def recheck() -> bool:
+        # Settling the gate checks the contracts again and cancels the consumer on a mismatch.
+        await gate.settle()
+        return contracts.matches
+
+    return recheck
 
 
 async def _watch_consumer_cancel(
