@@ -16,16 +16,10 @@ const EDITED = transcriptRead({
   ],
 });
 
-type TranscriptPanelOverrides = Omit<Partial<ComponentProps<typeof TranscriptPanel>>, "meeting"> & {
-  meeting?: Partial<ComponentProps<typeof TranscriptPanel>["meeting"]>;
-};
-
-function renderPanel(changes: TranscriptPanelOverrides = {}) {
-  const { meeting, ...panelChanges } = changes;
-
+function renderPanel(changes: Partial<ComponentProps<typeof TranscriptPanel>> = {}) {
   return render(
     <TranscriptPanel
-      meeting={{ id: "meeting", state: "processed", workspaceId: "workspace", ...meeting }}
+      meeting={{ id: "meeting", state: "processed", workspaceId: "workspace" }}
       transcript={EDITED}
       missing={false}
       loading={false}
@@ -35,7 +29,7 @@ function renderPanel(changes: TranscriptPanelOverrides = {}) {
       onRevision={() => {}}
       onShowCurrent={() => {}}
       onUnsavedChange={() => {}}
-      {...panelChanges}
+      {...changes}
     />,
   );
 }
@@ -65,7 +59,7 @@ test("the original of an edited transcript cannot be edited", () => {
 
 test("a transcript whose notes are still being written cannot be edited", () => {
   // Act
-  renderPanel({ meeting: { id: "meeting", state: "processing" } });
+  renderPanel({ meeting: { id: "meeting", state: "processing", workspaceId: "workspace" } });
 
   // Assert
   expect(editButton()).not.toBeInTheDocument();
@@ -184,7 +178,13 @@ test("a meeting without a transcript says so", () => {
 });
 
 test.each([
-  ["pending", { meeting: { id: "meeting", state: "processing" }, transcript: null }],
+  [
+    "pending",
+    {
+      meeting: { id: "meeting", state: "processing", workspaceId: "workspace" },
+      transcript: null,
+    },
+  ],
   ["missing", { transcript: null, missing: true }],
   ["loading", { transcript: null, loading: true }],
   ["failed", { transcript: null, failed: true }],
