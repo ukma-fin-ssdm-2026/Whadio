@@ -259,6 +259,8 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
     logged without request or token data.
 - **Errors:**
   - `403 INVITE_ONLY_INSTANCE`: the operator runs the instance invite-only.
+  - `429 RATE_LIMITED`: too many registration and reset requests from this IP address. The two
+    share one limit: 6 at once, then one every 12 seconds.
   - `503 INTEGRATION_UNAVAILABLE`: a required integration is unconfigured.
 
 #### `POST /registrations/{registration_id}/complete` · Create the account from a link
@@ -295,6 +297,8 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
     was used, issued again or expired while queued is not sent.
 - **Errors:**
   - `403 INVITE_ONLY_INSTANCE`: the operator runs the instance invite-only.
+  - `429 RATE_LIMITED`: too many registration and reset requests from this IP address. The two
+    share one limit: 6 at once, then one every 12 seconds.
   - `503 INTEGRATION_UNAVAILABLE`: a required integration is unconfigured.
 
 #### `POST /password-resets/{reset_id}/complete` · Set a new password from a link
@@ -326,7 +330,14 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 - **Errors:**
   - `401 INVALID_CREDENTIALS`: unknown address or wrong password. The error never says which,
     so it cannot be used to find accounts.
-  - `429 RATE_LIMITED`: too many attempts from this IP address.
+  - `429 RATE_LIMITED`: one of two per-address limits, both answering "Too many sign-in
+    attempts; retry later" with `Retry-After`:
+    - the reverse proxy's, on every sign-in, successful ones included: 6 at once, then one
+      every 12 seconds, with `Retry-After: 60`;
+    - the application's, on failed sign-ins only: `WHADIO_SIGN_IN_ATTEMPT_LIMIT` (10) within
+      `WHADIO_SIGN_IN_ATTEMPT_WINDOW_SECONDS` (900). `Retry-After` says when the oldest of
+      them stops counting. The correct password is refused too while the address is limited.
+      An IPv6 address is counted with the rest of its /64.
 
 #### `DELETE /sessions/current` · Sign out
 
@@ -464,12 +475,14 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 
 #### `POST /workspaces/{workspace_id}/invitations` · Invite a person
 
-- **Status:** Implemented for `invite-only` ·
-  **Caller:** Moderator or Owner · **Success:** `201` for a new
+- **Status:** Implemented · **Caller:** Moderator or Owner · **Success:** `201` for a new
   invitation; `200` when a pending one was replaced
 - **Rules:**
   - Creates a single-use link valid for 7 days (FR-006).
-  - In `verified` mode the link is emailed. On an invite-only instance it is returned once in
+  - In `verified` mode the link is emailed to the address, and the response has no `link`. The
+    notification outbox holds only the invitation's ID and issue time, and the scheduler gives
+    the link its token when it sends the email. An invitation cancelled, answered, replaced or
+    expired before then gets no email. On an invite-only instance the link is returned once in
     `link`, for the Moderator to hand over.
   - After authentication, missing `WHADIO_PUBLIC_URL` returns `503 INTEGRATION_UNAVAILABLE`
     before role, workspace, membership, business-limit and request-body validation checks.
@@ -486,10 +499,12 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
   - `404 NOT_FOUND`: no such workspace, or the caller is not a member.
   - `409 PERSONAL_WORKSPACE`: personal workspaces take no invitations.
   - `409 ALREADY_MEMBER`: the address belongs to a member.
+  - `429 RATE_LIMITED`: too many invitations from this IP address: 11 at once, then one every
+    6 seconds.
   - `429 INVITATION_LIMIT`: the caller reached 20 addresses today.
   - `429 INVITATION_COOLDOWN`: this address was invited to this workspace in the last day.
-  - `503 INTEGRATION_UNAVAILABLE`: `WHADIO_PUBLIC_URL` is unset, or verified-mode email
-    delivery is unavailable until #188. No invitation is created or replaced in either case.
+  - `503 INTEGRATION_UNAVAILABLE`: `WHADIO_PUBLIC_URL` is unset. No invitation is created or
+    replaced.
 
 #### `POST /workspaces/{workspace_id}/invitations/{invitation_id}/cancel` · Cancel
 
@@ -1044,8 +1059,10 @@ These apply to many operations, so section 4 does not repeat them:
   different body (section 6.8).
 - **`409 IDEMPOTENCY_KEY_IN_USE`** *(designed)*: an `Idempotency-Key` whose first request is
   still running.
-- **`429 RATE_LIMITED`:** the reverse proxy's per-address limit. It is documented on sign-in
-  and on the registration and reset requests, where it matters most.
+- **`429 RATE_LIMITED`:** a per-address limit. The reverse proxy's applies to a `POST` to
+  sign-in, the registration and reset requests and creating an invitation; the application's
+  applies to failed sign-ins. Each endpoint documents its limits. The MCP server refuses an
+  address past its failure limit with a tool error instead (section 6.11).
 - **`404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`:** an unknown path, or a method the path does
   not support.
 - **`500 INTERNAL_ERROR`:** an unexpected failure. The body carries only the `request_id`.
@@ -1333,7 +1350,13 @@ The MCP server at `/mcp/` exposes four read-only tools: `list_meetings`, `search
 The tools act as the owner of the presented MCP key and read through Access Policy, so a
 restricted meeting stays invisible to an assistant (FR-044). Keys are issued and revoked through
 the browser-authenticated REST API, stored only as SHA-256 hashes, and checked on every MCP call.
-Revoked and expired keys are refused.
+Revoked and expired keys are refused with the same message as a missing or unknown key. After
+`WHADIO_MCP_ATTEMPT_LIMIT` (30) failed authentications from one address (an IPv6 address with
+the rest of its /64) within `WHADIO_MCP_ATTEMPT_WINDOW_SECONDS` (300), every call from it is
+refused, a valid key included, until the oldest failure leaves the window. The reverse proxy
+does not limit `/mcp/`. Each call is counted before its key is looked up and forgiven once the
+key proves valid, so concurrent calls cannot pass the limit together. The counts live in the
+`web` process's memory (high-level design, section 9).
 
 Generating the server from the OpenAPI specification (`FastMCP.from_fastapi`) was rejected for
 two reasons:
@@ -1382,4 +1405,9 @@ The member endpoints (#184) were implemented with Claude Code and reviewed by th
 
 OpenAI Codex assisted with the #189 reset request endpoint and documentation.
 
+The per-address limits on link and invitation requests (#470) were documented with Claude Code.
+
 The upload preset contract (#362) was documented with OpenAI Codex.
+
+The application's limits on failed sign-ins and MCP authentications (#89) were documented with
+Claude Code.

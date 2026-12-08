@@ -79,7 +79,8 @@ class INotificationOutbox(Protocol):
     async def reserve(self, recipient_id: UUID | None, dedupe_key: str, notice: Notice, /) -> None:
         """Add the notice in the caller's transaction; a second one with `dedupe_key` is dropped.
 
-        `recipient_id` is None exactly for a registration link, whose address has no account yet.
+        `recipient_id` is None exactly for a registration or invitation link, whose address may
+        have no account yet.
         """
         ...
 

@@ -22,6 +22,7 @@ empty Google Cloud account, and how it is operated.
 | Domain and DNS | `whadio.com`, registered with Cloud Domains with automatic renewal; Cloud DNS zone `whadio-com` with an `A` record for `app.whadio.com` |
 | Backups | Snapshot schedule `whadio-daily`: the VM's disk at 03:00 UTC, kept for 7 days |
 | TLS | Let's Encrypt certificate for `app.whadio.com` from `certbot` on the VM |
+| Mail relay | Brevo, free plan (300 emails a day): `smtp-relay.brevo.com:587` with STARTTLS, sender `no-reply@whadio.com`, domain records in the zone `whadio-com` |
 | Stack | `/opt/whadio`, a checkout of the deployed commit owned by the `deploy` user, with `COMPOSE_PROFILES=core,gpu,storage` and that commit's images from GHCR; [automatic deploys](automatic-deploys.md) keep it on `main` |
 
 ## Building it from scratch
@@ -266,6 +267,62 @@ sudo -iu deploy sh -c 'cd /opt/whadio && infra/deploy/deploy.sh "$(git rev-parse
 Secret Manager bills active versions beyond six, so disable old versions
 (`gcloud secrets versions disable VERSION --secret=whadio-env`).
 
+### Sending email
+
+The scheduler sends every email from the notification outbox through the relay; `web` only needs
+the relay to start in `verified` mode. Brevo signs mail for `whadio.com`, which needs these records
+in the zone. Brevo shows relative names; `gcloud` needs the full name with a trailing dot, and so
+does a CNAME target, or the zone name is appended a second time:
+
+| Name | Type | Value |
+|---|---|---|
+| `whadio.com.` | TXT | `"brevo-code:…"` from Brevo; with another TXT at the apex, `update` the set with every value |
+| `brevo1._domainkey.whadio.com.`, `brevo2._domainkey.whadio.com.` | CNAME | the DKIM targets Brevo shows |
+| `_dmarc.whadio.com.` | TXT | `"v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com"` |
+| `mail.whadio.com.` | CNAME | `mail-whadio-com.brand.brevosend.com.` (return path) |
+| `r.mail.whadio.com.`, `img.mail.whadio.com.` | CNAME | `mail-whadio-com.r.brand.brevosend.com.`, `mail-whadio-com.img.brand.brevosend.com.` |
+
+For example:
+
+```bash
+gcloud dns record-sets create _dmarc.whadio.com. --zone=whadio-com --project=whadio --type=TXT --ttl=300 --rrdatas='"v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com"'
+```
+
+Brevo authenticated the domain only once all of them resolved. Then add the sender
+`no-reply@whadio.com`; on an authenticated domain it needs no confirmation code. Generate an SMTP
+key under **Settings → SMTP & API → SMTP** and copy the **Login** shown there; the API key does
+not work as the password. Then put the relay in the configuration secret, as in
+[Changing the configuration](#changing-the-configuration):
+
+```text
+COMPOSE_SMTP_HOST=smtp-relay.brevo.com
+WHADIO_SMTP__PORT=587
+WHADIO_SMTP__STARTTLS=true
+WHADIO_SMTP__USERNAME=BREVO_LOGIN
+WHADIO_SMTP__PASSWORD=BREVO_SMTP_KEY
+WHADIO_SMTP__FROM_ADDRESS=no-reply@whadio.com
+```
+
+`compose.yaml` passes the host to the containers as `WHADIO_SMTP__HOST`, so a line with that name
+in the secret never reaches them. The from address takes no display name.
+
+Before the first deploy with a relay, give up the notices queued while there was none, or the
+first pass mails all of them. They are never sent, and the scheduler deletes them after the
+outbox retention:
+
+```bash
+sudo -iu deploy sh -c 'cd /opt/whadio && docker compose exec -T postgres psql --username=postgres --dbname=whadio --command="UPDATE notification_outbox SET attempts = 100 WHERE sent_at IS NULL"'
+```
+
+When an email does not arrive, list the latest notices. A row with `sent_at` set was accepted by
+the relay: look in Brevo's **Transactional → Email → Logs**, which also shows mail Brevo refused
+after accepting it. A row with no attempts means the scheduler does not send; check that
+`docker compose exec scheduler printenv WHADIO_SMTP__HOST` names the relay.
+
+```bash
+sudo -iu deploy sh -c 'cd /opt/whadio && docker compose exec -T postgres psql --username=postgres --dbname=whadio --command="SELECT kind, created_at, attempts, sent_at, last_error FROM notification_outbox ORDER BY created_at DESC LIMIT 10"'
+```
+
 ### Renewing the certificate
 
 The `certbot.timer` unit tries to renew twice a day once fewer than 30 days remain. A standalone
@@ -377,14 +434,18 @@ host. Record the new key in `DEPLOY_KNOWN_HOSTS`, as steps 6 and 7 of
 **Billing → Reports** in the console shows the spending, and the budget alerts mail the project's
 owner. The disk, the static IP and the snapshots are billed even while the VM is stopped. The
 domain renews automatically every year. Notes cost Anthropic API usage, up
-to the workspace's spend limit.
+to the workspace's spend limit. Brevo's free plan costs nothing up to 300 emails a day.
 
 ## Pitfalls met while building it
 
 - Registering a domain with Cloud DNS creates no address record, and certbot fails until a public
   resolver returns one.
 - The running stack's nginx holds port 80, so `certbot --standalone` fails until nginx stops.
-- Google Cloud blocks outbound port 25 on every VM, so an SMTP relay must use port 587 or 465.
+- Google Cloud blocks outbound port 25 on every VM. Whadio's sender speaks STARTTLS only, so the
+  relay must use port 587.
+- Brevo accepts mail over SMTP before it checks the sender, so a refused sender shows only in its
+  logs. Asked to confirm a sender with a code, it mails the code to that address, which has no
+  mailbox here: authenticate the domain instead.
 - Git ignores `.env` but no other name, so a filled copy such as `.env.prod` inside the
   repository can be committed by mistake.
 

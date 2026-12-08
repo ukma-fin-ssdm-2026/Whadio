@@ -3,7 +3,7 @@ import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Protocol
 from uuid import UUID
 
@@ -21,6 +21,7 @@ from ..access_policy.services import (
     MemberAccessRelease,
 )
 from ..accounts.administrators import AdministratorRepository, AdministratorService
+from ..accounts.attempts import FailedAttempts
 from ..accounts.contracts import UserProfile
 from ..accounts.enums import NotesTemplate, RegistrationMode
 from ..accounts.member_repository import MemberRepository
@@ -52,6 +53,8 @@ from ..accounts.repositories import (
 )
 from ..accounts.reset_repository import PasswordResetRepository
 from ..accounts.services import (
+    IInvitationMailQueue,
+    InvitationMail,
     InvitationService,
     McpKeyService,
     RegistrationService,
@@ -87,6 +90,7 @@ from ..notifications.repositories import (
 from ..notifications.settings import NotificationSettings, load_notification_settings
 from ..notifications.templates import (
     HostedEviction,
+    InvitationLinkNotice,
     NoticeKind,
     PasswordResetNotice,
     ProcessingFailed,
@@ -130,6 +134,13 @@ def notes_llm() -> NotesLlm:
     raise RuntimeError("Notes model dependency has not been configured")
 
 
+def sign_in_attempts() -> FailedAttempts:
+    raise RuntimeError("Sign-in attempts dependency has not been configured")
+
+
+SignInAttempts = Annotated[FailedAttempts, Depends(sign_in_attempts)]
+
+
 ConfiguredNotesLlm = Annotated[NotesLlm, Depends(notes_llm)]
 
 
@@ -160,6 +171,14 @@ class CompositionRoot:
             web_settings if web_settings is not None else WebSettings.model_validate({})
         )
         self.registration_mode: RegistrationMode = self._web_settings.registration_mode
+        self.sign_in_attempts: FailedAttempts = FailedAttempts(
+            self._web_settings.sign_in_attempt_limit,
+            timedelta(seconds=self._web_settings.sign_in_attempt_window_seconds),
+        )
+        self.mcp_attempts: FailedAttempts = FailedAttempts(
+            self._web_settings.mcp_attempt_limit,
+            timedelta(seconds=self._web_settings.mcp_attempt_window_seconds),
+        )
         self._notes_llm: NotesLlm | None = None
         self._database: Database | None = database
         self._storage: IObjectStorage | None = None
@@ -523,8 +542,8 @@ def folder_service(session: Session) -> FolderService:
 Folders = Annotated[FolderService, Depends(folder_service)]
 
 
-def sign_in_service(session: Session) -> SignInService:
-    return SignInService(SessionRepository(session), Argon2PasswordHasher())
+def sign_in_service(session: Session, attempts: SignInAttempts) -> SignInService:
+    return SignInService(SessionRepository(session), Argon2PasswordHasher(), attempts)
 
 
 SignIns = Annotated[SignInService, Depends(sign_in_service)]
@@ -765,11 +784,37 @@ def workspace_service(session: Session) -> WorkspaceService:
 Workspaces = Annotated[WorkspaceService, Depends(workspace_service)]
 
 
+class OutboxInvitationMail:
+    """Accounts' `IInvitationMailQueue`, answered by the notification outbox.
+
+    Only IDs and times are kept: when the scheduler sends the mail, Accounts gives it the address,
+    the names it shows and a new token.
+    """
+
+    def __init__(self, outbox: INotificationOutbox) -> None:
+        self._outbox: INotificationOutbox = outbox
+
+    async def reserve(self, mail: InvitationMail) -> None:
+        invitation_id, issued_at = mail.invitation_id, mail.issued_at
+        await self._outbox.reserve(
+            None,
+            f"{NoticeKind.INVITATION_LINK}:{invitation_id}:{issued_at.isoformat()}",
+            InvitationLinkNotice(
+                invitation_id=invitation_id, issued_at=issued_at, expires_at=mail.expires_at
+            ),
+        )
+
+
+def outbox_invitation_mail(session: AsyncSession) -> IInvitationMailQueue:
+    return OutboxInvitationMail(NotificationOutboxRepository(session))
+
+
 def invitation_service(session: Session) -> InvitationService:
     return InvitationService(
         InvitationRepository(session),
         WorkspaceMembershipService(MembershipRepository(session)),
         AuditWriter(session),
+        outbox_invitation_mail(session),
     )
 
 

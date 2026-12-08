@@ -33,7 +33,7 @@ jobs:
   classify:
     name: Tell a release commit from any other
     if: github.event_name == 'push'
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
     permissions:
       contents: read
       pull-requests: read
@@ -74,7 +74,7 @@ jobs:
             <(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}" --jq '.files[].filename' | sort) \
             <(tr ' ' '\n' <<< "$RELEASE_FILES" | sort))
           if [[ -n "$unexpected" ]]; then
-            echo "::error::Release commit ${GITHUB_SHA} changes files a release never does:" $unexpected
+            echo "::error::Release commit ${GITHUB_SHA} changes files a release never does: ${unexpected//$'\n'/ }"
             exit 1
           fi
           echo "release=true" >> "$GITHUB_OUTPUT"
@@ -83,7 +83,7 @@ jobs:
     name: Open or update the release pull request
     needs: classify
     if: needs.classify.outputs.release == 'false'
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
     environment: release
     concurrency:
       group: release-prepare
@@ -162,7 +162,7 @@ jobs:
       && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.head_branch == 'chore/#275-release'
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
     environment: release
     concurrency:
       group: release-merge
@@ -196,7 +196,7 @@ jobs:
             <(gh pr diff "$number" --repo "$GITHUB_REPOSITORY" --name-only | sort) \
             <(tr ' ' '\n' <<< "$RELEASE_FILES" | sort))
           if [[ -n "$unexpected" ]]; then
-            echo "::error::Pull request #${number} changes files a release never does:" $unexpected
+            echo "::error::Pull request #${number} changes files a release never does: ${unexpected//$'\n'/ }"
             exit 1
           fi
           gh pr checks "$number" --repo "$GITHUB_REPOSITORY" --watch --fail-fast
@@ -207,7 +207,7 @@ jobs:
     name: Tag and publish the release
     needs: classify
     if: needs.classify.outputs.release == 'true'
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
     environment: release
     steps:
       - *install-gh

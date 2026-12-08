@@ -11,12 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from conftest import AsyncDatabase
 
-from ...accounts.enums import InvitationRole, InvitationStatus, WorkspaceRole
+from ...accounts.enums import InvitationRole, InvitationStatus, RegistrationMode, WorkspaceRole
 from ...accounts.models import Invitation, User, Workspace, WorkspaceMembership
 from ...audit.enums import AuditAction
 from ...audit.models import AuditEvent
 from ..core.errors import ErrorResponse
 from ..core.schemas import Page
+from ..settings import WebSettings
 from .schemas import InvitationCreated, InvitationRead, WorkspaceRead
 
 pytestmark = pytest.mark.slow
@@ -487,3 +488,25 @@ def test_owner_role_cannot_be_offered_by_invitation(async_database: AsyncDatabas
 
     # Assert
     assert async_database.run(scenario) == (422, "VALIDATION_ERROR", 0)
+
+
+def test_verified_mode_invitation_is_created_without_a_link(async_database: AsyncDatabase) -> None:
+    # Arrange
+    verified = WebSettings.model_validate(
+        {"registration_mode": RegistrationMode.VERIFIED, "broker": None}
+    )
+
+    async def scenario(session: AsyncSession) -> tuple[int, str | None]:
+        async with AsyncDatabase.api_client(session, web_settings=verified) as client:
+            _, workspace_id = await _owner_workspace(client, session)
+            # Act
+            response = await client.post(
+                f"/api/v1/workspaces/{workspace_id}/invitations",
+                json={"email": "new@example.com", "role": "member"},
+            )
+            return response.status_code, InvitationCreated.model_validate_json(
+                response.content
+            ).link
+
+    # Assert
+    assert async_database.run(scenario) == (201, None)
