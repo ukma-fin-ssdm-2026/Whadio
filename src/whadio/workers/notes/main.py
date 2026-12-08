@@ -88,6 +88,8 @@ async def serve(settings: NotesWorkerSettings) -> None:
         standby=notes.standby,
     )
     async with open_chat_model(notes) as model:
+        # Fails the start, so Compose restarts the worker and a standby worker keeps the queue.
+        await model.check_available()
         await serve_jobs(NOTES_WORKER, build_runner(notes, model), settings.broker, options, stop)
 
 

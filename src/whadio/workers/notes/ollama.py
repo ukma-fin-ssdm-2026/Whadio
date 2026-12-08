@@ -7,10 +7,12 @@ from pydantic import BaseModel, Field, JsonValue, ValidationError
 from ...contracts.notes import NotesFailure, NotesProvider
 from ...shared.notes_llm import OllamaLlm
 from .errors import NotesError
-from .llm import Completion
+from .llm import Completion, ModelUnavailableError
 from .prompt import Prompt
 
 _CHAT_PATH: Final = "/api/chat"
+_SHOW_PATH: Final = "/api/show"
+_CHECK_TIMEOUT: Final = timedelta(seconds=30)
 _BAD_REQUEST: Final = 400
 _NOT_FOUND: Final = 404
 _FIRST_SERVER_ERROR: Final = 500
@@ -54,6 +56,21 @@ class OllamaChatModel:
     @property
     def provider(self) -> NotesProvider:
         return NotesProvider(OllamaLlm.reported_provider)
+
+    async def check_available(self) -> None:
+        where = f"Ollama at {self._client.base_url}"
+        try:
+            response = await self._client.post(
+                _SHOW_PATH, json={"model": self._model}, timeout=_CHECK_TIMEOUT.total_seconds()
+            )
+        except httpx2.TransportError as error:
+            raise ModelUnavailableError(
+                f"{where} did not answer: {type(error).__name__}"
+            ) from error
+        if not httpx2.codes.is_success(response.status_code):
+            raise ModelUnavailableError(
+                f"{where} cannot serve {self._model} (HTTP {response.status_code}); pull the model"
+            )
 
     async def complete(self, prompt: Prompt) -> Completion:
         try:

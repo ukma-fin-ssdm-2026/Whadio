@@ -11,7 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ...contracts.notes import NotesFailure, NotesProvider
 from .errors import NotesError
-from .llm import Completion
+from .llm import Completion, ModelUnavailableError
 from .ollama import OllamaChatModel
 from .prompt import Prompt
 
@@ -65,6 +65,25 @@ def _complete(handler: _Handler) -> Completion:
             return await _model(client).complete(_PROMPT)
 
     return asyncio.run(complete())
+
+
+def _check(handler: _Handler) -> None:
+    async def check() -> None:
+        transport = httpx2.MockTransport(handler)
+        async with httpx2.AsyncClient(transport=transport, base_url="http://ollama") as client:
+            await _model(client).check_available()
+
+    asyncio.run(check())
+
+
+def _showing(request: httpx2.Request) -> httpx2.Response:
+    if (request.method, request.url.path, request.content) != (
+        "POST",
+        "/api/show",
+        b'{"model":"gemma3:12b"}',
+    ):
+        return httpx2.Response(400, json={"error": "unexpected request"})
+    return httpx2.Response(200, json={"modelfile": "FROM gemma3:12b"})
 
 
 def _failure_of(handler: _Handler) -> NotesFailure:
@@ -167,6 +186,32 @@ def test_ollama_that_cannot_be_reached_is_reported_as_unavailable() -> None:
 
     # Assert
     assert reason is NotesFailure.PROVIDER_UNAVAILABLE
+
+
+def test_ollama_with_the_configured_model_is_available() -> None:
+    # Act / Assert
+    _check(_showing)
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [_answering(404, {"error": "model 'gemma3:12b' not found"}), _answering(500, {"error": "x"})],
+    ids=["model-not-pulled", "server-error"],
+)
+def test_ollama_without_the_configured_model_is_unavailable(handler: _Handler) -> None:
+    # Act / Assert
+    with pytest.raises(ModelUnavailableError):
+        _check(handler)
+
+
+def test_ollama_that_cannot_be_reached_at_startup_is_unavailable() -> None:
+    # Arrange
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("connection refused", request=request)
+
+    # Act / Assert
+    with pytest.raises(ModelUnavailableError):
+        _check(handle)
 
 
 def test_ollama_that_answers_too_late_is_reported_as_timed_out() -> None:

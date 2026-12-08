@@ -1,6 +1,7 @@
 import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -15,7 +16,8 @@ from ..supervision.runners import InlineRunner
 from ..supervision.supervisor import ConsumerOptions, serve_jobs
 from .fakes import ScriptedChatModel
 from .handler import NotesHandler
-from .main import NOTES_WORKER, open_chat_model
+from .llm import ModelUnavailableError
+from .main import NOTES_WORKER, open_chat_model, serve
 from .map_reduce import MapReducePrompts
 from .prompt import ContextBudget, PromptBuilder
 from .settings import (
@@ -43,6 +45,22 @@ _NOTES = """\
 ## Відкриті питання
 —
 """
+
+
+def test_notes_worker_without_its_ollama_model_stops_before_it_consumes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("WHADIO_BROKER__URL", "amqp://notes:secret@127.0.0.1:1/whadio")
+    monkeypatch.setenv("WHADIO_NOTES__LLM__PROVIDER", "ollama")
+    monkeypatch.setenv("WHADIO_NOTES__LLM__MODEL", "gemma3:12b")
+    monkeypatch.setenv("WHADIO_NOTES__LLM__BASE_URL", "http://127.0.0.1:1")
+    settings = load_notes_worker_settings()
+
+    # Act / Assert
+    with pytest.raises(ModelUnavailableError):
+        asyncio.run(serve(settings))
 
 
 def _provider_opened_for(llm: LlmSettings) -> NotesProvider:
