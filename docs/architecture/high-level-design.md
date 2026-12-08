@@ -64,7 +64,7 @@ Rules 1 and 6 are checked on every commit and in CI by the import-linter contrac
 | A single-process monolith, with models loaded in the web process | A GPU out-of-memory error or a model crash would take the web application down (NFR-015), and the web host would need a GPU. |
 | Choreography: the transcript event consumed by both the backend and the notes worker | Notes need the context set, the preset and the provider configuration, which only the backend can assemble under the access rules (FR-019, FR-037). Notes could also arrive before the transcript is saved, and regeneration (FR-025) starts from the backend anyway. |
 | A database table as the job queue | With several workers, a shared table needs claiming and skipping logic that a broker provides natively. A queue also gives backpressure: the GPU takes one job at a time while peaks wait in the queue. |
-| Splitting the ASR worker into a thin worker on the main host and a model server on the GPU host, as is done for notes | The notes split relies on an off-the-shelf model server, an interchangeable external provider (BYOK) and a secret to keep on the main host. None applies to transcription: no standard API covers recognition with glossary biasing and diarization, audio may not leave Whadio's servers, and the job carries no secret. A job of several minutes would also need an asynchronous API on the model server, duplicating the broker. The choice is internal to the Transcription pipeline and can be revisited without changing the messages. |
+| Splitting the ASR worker into a thin worker on the main host and a model server on the GPU host | The main host cannot open any connection to the GPU host ([ADR-008](decisions/ADR-008.md)), so it could not call a model server there; for the same reason the notes worker runs beside its model on the GPU host. No standard API covers recognition with glossary biasing and diarization either, and a job of several minutes would need an asynchronous API on the model server, duplicating the broker. The choice is internal to the Transcription pipeline and can be revisited without changing the messages. |
 
 ## 3. Components
 
@@ -137,14 +137,18 @@ The deployable processes, all but the off-the-shelf services built from the same
 |---|---|---|---|
 | `web` | All backend modules except Retention; consumes `processing.results` | Main host | 1, stateless; more can run behind nginx |
 | `scheduler` | Retention and recording deletion, deleting expired sessions and registration, invitation and password-reset links, returning processing jobs whose message or result was lost to the queue, and sending or removing notification outbox entries | Main host | Exactly 1 |
-| `notes-worker` | Notes pipeline | Main host (CPU only) | 1 or more, competing consumers |
-| `asr-worker` | Transcription pipeline | GPU host | 1 per GPU |
+| `notes-worker` | Notes pipeline | GPU host, with the built-in model; a standby on the main host, with the external provider | 1 or more, competing consumers; 1 standby |
+| `asr-worker` | Transcription pipeline | GPU host; a standby on the main host, on its CPU | 1 per GPU; 1 standby |
 | `llm-runtime` | The built-in language model, on Ollama | GPU host | 1 |
+| SSH tunnel | The GPU host's SSH connection to the main host, forwarding to the broker and nginx | GPU host | 1 |
 | `nginx`, `postgres`, `rabbitmq`, `object-storage` | Off-the-shelf services | Main host | 1 each |
 
 The notes worker needs no GPU: the model runs in `llm-runtime`, and the worker only builds the
-prompt and calls it. When every workspace uses its own provider key, `llm-runtime` can be stopped
-without touching the notes worker.
+prompt and calls it. On the GPU host the two run side by side, so the model's API never crosses the
+hosts. A deployment that writes every note with an external provider runs no `llm-runtime`.
+
+The standby workers on the main host take jobs only while the GPU host's workers are absent
+([§8](#8-deployment)).
 
 Database migrations are packaged in `whadio.migrations` and run through the CLI as a separate
 composition root. That runtime may load all module models to populate schema metadata; backend
@@ -160,7 +164,7 @@ message schemas are specified with the API design, not here.
 | Web API | Accounts & Workspaces, Meetings, Processing, Export, Admin & Monitoring → Web SPA | HTTPS, JSON | Workspaces, members, meetings, transcripts, notes, glossary, sharing, export and administration; the SPA polls a meeting's processing state. | Session |
 | Capture API | Capture → Chrome extension, Web SPA | HTTPS | The workspaces and folders the user can deliver a recording to; resumable upload of a recording in chunks, with the speaker events observed during each; upload of an existing file. | Session, or a token issued to the extension at sign-in |
 | MCP | MCP Server → the user's AI assistant | MCP over HTTPS | Listing, searching and reading the meetings the key's owner has access to. | Personal key, stored hashed |
-| Job queues | Message broker ↔ Processing, Transcription pipeline, Notes pipeline | AMQP | Transcription and notes jobs from the backend to the workers; progress, results and failures back. | Separate broker credentials per runtime unit |
+| Job queues | Message broker ↔ Processing, Transcription pipeline, Notes pipeline | AMQP | Transcription and notes jobs from the backend to the workers; progress, results and failures back. | Separate broker credentials per runtime unit; workers accept only jobs that the backend's user published |
 
 **Job delivery.** A worker acknowledges a job only after publishing its result, so every job is
 delivered at least once and the backend ignores a duplicate result. Each worker takes one job at a
@@ -170,11 +174,14 @@ result is lost, so that no worker starts or finishes it within a time limit, is 
 publisher by the scheduler, and one that has used its attempts is failed instead of published. A job
 carries everything the worker needs, so workers never read the database; audio is fetched through a
 time-limited presigned URL, and a workspace's own provider key travels only to the notes worker on
-the main host.
+the main host. Worker credentials can publish to any queue, so a worker accepts only jobs that the
+backend's broker user published. A worker whose job contracts differ from the backend's takes no
+jobs, so a host that runs an older release leaves them to the other workers.
 
 **Infrastructure.** The backend uses PostgreSQL over SQL and object storage over the S3 API, and
-sends email to the SMTP relay over SMTP with STARTTLS. The notes worker calls `llm-runtime` over
-Ollama's native HTTP chat API, and the configured provider over HTTPS.
+sends email to the SMTP relay over SMTP with STARTTLS. The notes worker on the GPU host calls
+`llm-runtime` on the same host over Ollama's native HTTP chat API, and the standby notes worker on
+the main host calls the configured provider over HTTPS.
 
 ## 6. Main flow
 
@@ -213,14 +220,15 @@ How the architecture meets fault tolerance (NFR-015) and recoverability (NFR-014
 
 | Failure | What keeps working | What happens to new work |
 |---|---|---|
-| GPU host or ASR worker down | Everything except new transcripts; recordings keep arriving. | Jobs wait in `transcription.requests` and run when a worker returns. A job no worker starts within 2 days is published again as one more attempt. When a worker returns, each queued copy whose 24-hour audio link has expired also uses an attempt, so an outage of about 5 days or more can fail a waiting meeting, with a notice; with no worker at all, the meeting fails after 10 days. |
-| LLM runtime or notes worker down | Transcripts are readable. | Notes jobs wait in `notes.requests`; the meeting shows its transcript while processing. |
+| GPU host down | Everything; recordings keep arriving and are processed. | Within about a minute, the standby workers on the main host take the transcription and notes queues. A job the GPU host held returns to its queue once the broker notices the lost connection; the standby runs it again from the beginning, and the attempt counts toward the delivery limit. On the main host's CPU, NFR-002 does not hold, and the longest allowed recording takes about a day; notes come from the external provider. When the GPU host returns, it takes new jobs at once. The standby finishes only the jobs it holds, so a long recording still finishes late on the main host, and the standby takes no other transcription until then. |
+| No ASR worker on either host | Everything except new transcripts; recordings keep arriving. | Jobs wait in `transcription.requests` and run when a worker returns. A job no worker starts within 2 days is published again as one more attempt. When a worker returns, each queued copy whose 24-hour audio link has expired also uses an attempt, so an outage of about 5 days or more can fail a waiting meeting, with a notice; with no worker at all, the meeting fails after 10 days. |
+| Notes worker down, or its LLM runtime or model missing when it starts | Transcripts are readable. | The standby notes worker on the main host takes the notes jobs. With no notes worker on either host, they wait in `notes.requests`, and the meeting shows its transcript while processing. If the runtime fails while its worker runs, the worker reports its jobs as temporary failures, which are retried up to the limit. |
 | The configured provider fails | Transcripts are readable. | The job is retried for a temporary failure; a permanent or exhausted failure marks the meeting failed with its cause. Offering generation with the built-in model (FR-023) is designed, not built yet. |
 | Notes generation fails, so no name is proposed | The transcript and the meeting itself. | The meeting keeps a default name built from its date and time until the member names it or notes are regenerated (FR-033). |
 | The proposed name is not one a member could give: nothing visible in it, or a control character | The transcript and the notes, which are saved. | The proposed name is not applied; the meeting keeps the name it had until the member names it (FR-033). |
 | A job fails repeatedly | Everything else. | Past the delivery limit, the meeting is failed with the cause and the member is notified (FR-014, FR-024). |
 | A job's message is lost (a purged queue, a recreated broker volume) | Everything else. | 2 days after the publish, the scheduler hands the job back to the publisher as one more attempt, and the meeting is processed from the new message; a job whose attempts are used up is failed as timed out, and the member is notified (FR-014, FR-024). |
-| A worker is lost with a job's result (a host that does not come back, a deleted results queue) | Everything else. | Once the job has run past its type's limit, 5 h for transcription and 1 h for notes, both above the workers' own timeouts, the scheduler hands it back to the publisher; its attempt was counted when it started. A job whose attempts are used up is failed as timed out, and the member is notified. A redelivered job reports its start again, which restarts its limit. |
+| A worker is lost with a job's result (a host that does not come back, a deleted results queue) | Everything else. | Once the job has run past its type's limit, 5 h for transcription, over a day where a standby transcribes on the CPU, and 1 h for notes, all above the workers' own timeouts, the scheduler hands it back to the publisher; its attempt was counted when it started. A job whose attempts are used up is failed as timed out, and the member is notified. A redelivered job reports its start again, which restarts its limit. |
 | The extension loses its connection | Acknowledged chunks stay stored. | The extension retries, then saves the recording to the browser's downloads for a manual upload. The capture is never finalised (out of scope, #292); the member deletes its meeting (FR-036). |
 | Broker down | Reading, editing, sharing, export. | Meetings stay `queued`; `web` keeps retrying their unpublished jobs and publishes them once the broker is back. |
 | Object storage slow or down | Everything that does not move recordings: transcripts, notes, sharing, signing in. | Storage calls give up after a short timeout, and reads and deletes after a few spaced retries, so an upload, a capture chunk or the completion of a capture is refused with `503` instead of hanging; the extension retries its chunks and, if storage stays down, saves the call locally. A transcription job that cannot fetch its recording is retried, and recordings due for deletion are deleted on a later scheduler pass. |
@@ -241,8 +249,8 @@ Source: [uml/deployment-diagram.puml](uml/deployment-diagram.puml)
 | Node | Runs | Exposed |
 |---|---|---|
 | User's computer | Chrome with the extension, the Meet tab and the SPA; the user's MCP client | — |
-| Main host (Linux, CPU only) | Docker Compose profile `core`: nginx, one-shot `migrate`, `web`, `scheduler`, `notes-worker`, PostgreSQL and RabbitMQ; optional profile `storage`: bundled S3-compatible storage | HTTP 80 (redirect only), HTTPS 443 (nginx), the private network's endpoint |
-| GPU host (Linux, NVIDIA GPU) | Docker Compose profile `gpu`: `asr-worker`; optional profile `ollama`: `llm-runtime` | Nothing; it joins the private network from the inside |
+| Main host (Linux, CPU only) | Docker Compose profile `core`: nginx, one-shot `migrate`, `web`, `scheduler`, the standby `notes-worker`, PostgreSQL and RabbitMQ; profile `gpu` on the CPU: the standby `asr-worker`; profile `storage`: bundled S3-compatible storage | HTTP 80 (redirect only), HTTPS 443 (nginx), SSH with keys only |
+| GPU host (Linux or WSL2 on Windows, NVIDIA GPU) | Docker Compose: `asr-worker`, `notes-worker` and `llm-runtime` on a network with no internet or home-network access; the SSH tunnel, the only container with egress | Nothing; it opens the SSH connection to the main host itself |
 | Third parties | LLM provider API, SMTP relay | — |
 
 nginx redirects HTTP to HTTPS, terminates TLS, serves the SPA, proxies the Web, Capture and MCP
@@ -255,26 +263,43 @@ invitation requests per client address. Only the
 isolated Compose proxy subnet is trusted to supply forwarded client headers. There is no load balancer: one `web`
 instance is enough at the project's scale, and more can be added as an nginx upstream later.
 
-The two hosts are joined by a private network: traffic between them is encrypted and never reaches
-a public port. The GPU host reaches the broker and object storage, and the notes worker reaches its
-LLM runtime, only over this network, and the GPU host holds no database or storage credentials. The
-private network must work with the GPU host behind NAT, so that it can be a team member's computer;
-its implementation, such as a WireGuard tunnel or a Tailscale or Headscale mesh, is a deployment
-choice that does not change the architecture.
+The GPU host joins the main host through an SSH connection that it opens itself
+([ADR-008](decisions/ADR-008.md)). It signs in as a dedicated user that can only forward to two
+loopback ports of the main host: the broker's and nginx's. Its workers take jobs and return results
+through the first, and fetch audio through the second with the job's presigned link, so this layout
+uses bundled storage behind nginx. The main host has no route to the GPU host and cannot open any
+connection to it. The connection works with the GPU host behind NAT, so that it can be a team
+member's computer, and the GPU host holds no database or storage credentials.
+
+On the GPU host, the containers run on a network with no internet or home-network access, and the
+SSH tunnel is the only container with egress. The models are downloaded with internet access before
+the workers start. The workers run read-only, without Linux capabilities and with no host folders
+mounted. On Windows, the containers run in a dedicated WSL distribution with drive auto-mounting and
+Windows interoperability turned off.
+
+The main host runs its own `asr-worker`, on the CPU, and `notes-worker`, with the external provider,
+as standby consumers of the same queues. The GPU host's workers consume with a higher priority. A
+standby worker consumes only while no other consumer is on its queue; when one appears, the standby
+stops taking new jobs and finishes the ones it holds. The notes worker with the built-in model does
+not start without its runtime and model, and a worker whose job contracts differ from the backend's
+does not consume, so in both cases the queue stays with the standby. Because the notes can come from
+the external provider, every workspace states that provider (FR-021).
 
 ### Deployment profiles
 
 - **Two hosts (reference production).** The layout above. The GPU host stays on so that NFR-002
   holds; starting it only when jobs are waiting would add boot and model-loading time to the
-  turnaround. The `ollama` profile is enabled only when the deployment uses the built-in model.
+  turnaround. While it is off, the standby workers keep processing at CPU speed, and NFR-002 does
+  not hold. The standby `asr-worker`'s time limit covers the longest allowed recording at that
+  speed, about a day, so no recording fails for being long. The `ollama` profile is enabled only
+  when the deployment uses the built-in model.
 - **One host (self-hosting, development).** Both Compose profiles run on a single machine with a
-  GPU, with no private network. On a machine without a GPU, the quantized CPU models are used (see the
+  GPU, with no SSH connection and no standby workers. On a machine without a GPU, the quantized CPU models are used (see the
   hardware assumptions in the [project description](../../Project-Description.md)); the `gpu`
   profile still names the ASR placement but reserves no GPU unless `compose.cuda.yaml` is selected.
   An external notes provider leaves `ollama` disabled. Enable the `storage` profile for bundled
   SeaweedFS, or configure any external S3-compatible endpoint. NFR-002 does not hold in this CPU
-  layout. This is the layout `.env.production.example` ships. Compose does not create the
-  cross-host network of the two-host layout; the operator provides it.
+  layout. This is the layout `.env.production.example` ships.
 
 ### Registration modes
 
@@ -316,8 +341,8 @@ The architecture leaves room for these changes without restructuring:
 - **More `web` instances** behind nginx, since `web` keeps no state in memory except the counts of
   failed sign-ins and MCP authentications (#89). Each instance counts its own, so until those
   counts move to PostgreSQL, `n` instances allow `n` times the configured limits.
-- **A separate GPU for `llm-runtime`** if note generation becomes the bottleneck: only its placement
-  changes.
+- **A separate GPU for `llm-runtime`** if note generation becomes the bottleneck: only the placement
+  of the runtime and the notes worker changes.
 - **Post-correction of low-confidence words** by the built-in model, using the workspace glossary,
   inside the Transcription pipeline and without changing any message. It is deferred because it
   needs requirements that do not yet exist: corrected words marked apart from recognised ones, and
