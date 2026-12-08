@@ -33,6 +33,7 @@ interface WorkspaceFoldersProps {
   selectedFolderId: string | null;
   loading: boolean;
   error?: string;
+  visibleFolders?: Folder[];
   onSelect: (folderId: string | null) => void;
 }
 
@@ -58,6 +59,7 @@ export function WorkspaceFolders({
   selectedFolderId,
   loading,
   error,
+  visibleFolders,
   onSelect,
 }: WorkspaceFoldersProps) {
   const manageable = canManage(role);
@@ -124,14 +126,18 @@ export function WorkspaceFolders({
       <List
         aria-label="Workspace folders"
         disablePadding
-        sx={{ display: "grid", gridTemplateColumns: { sm: "repeat(2, minmax(0, 1fr))" }, gap: 1 }}
+        sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}
       >
         <ListItem disablePadding>
-          <ListItemButton selected={selectedFolderId === null} onClick={() => onSelect(null)}>
+          <ListItemButton
+            aria-current={selectedFolderId === null ? "page" : undefined}
+            selected={selectedFolderId === null}
+            onClick={() => onSelect(null)}
+          >
             <ListItemText primary="All meetings" secondary={countOf(totalMeetings, "meeting")} />
           </ListItemButton>
         </ListItem>
-        {folders.map((folder) => (
+        {(visibleFolders ?? folders).map((folder) => (
           <ListItem
             key={folder.id}
             disablePadding
@@ -150,6 +156,7 @@ export function WorkspaceFolders({
             }
           >
             <ListItemButton
+              aria-current={selectedFolderId === folder.id ? "page" : undefined}
               selected={selectedFolderId === folder.id}
               onClick={() => onSelect(folder.id)}
             >
@@ -160,6 +167,11 @@ export function WorkspaceFolders({
             </ListItemButton>
           </ListItem>
         ))}
+        {visibleFolders?.length === 0 && (
+          <ListItem>
+            <ListItemText primary="No folders match" />
+          </ListItem>
+        )}
       </List>
       {loading && <span>Loading folders…</span>}
 
