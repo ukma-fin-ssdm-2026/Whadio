@@ -35,7 +35,7 @@ from ..accounts.password_resets import (
 )
 from ..accounts.passwords import Argon2PasswordHasher
 from ..accounts.redemption import RedemptionService
-from ..accounts.redemption_repository import InvitationLink, RedemptionRepository
+from ..accounts.redemption_repository import RedemptionRepository
 from ..accounts.registration_requests import (
     IRegistrationMailQueue,
     RegistrationMail,
@@ -768,51 +768,29 @@ def workspace_service(session: Session) -> WorkspaceService:
 Workspaces = Annotated[WorkspaceService, Depends(workspace_service)]
 
 
-class IInvitationLinks(Protocol):
-    async def find(self, invitation_id: UUID, /) -> InvitationLink | None: ...
-
-
 class OutboxInvitationMail:
     """Accounts' `IInvitationMailQueue`, answered by the notification outbox.
 
-    The notice keeps the names the email shows and no recipient account: the scheduler takes the
-    address from the invitation when it sends the mail.
+    Only IDs and times are kept: when the scheduler sends the mail, Accounts gives it the address,
+    the names it shows and a new token.
     """
 
-    def __init__(
-        self, outbox: INotificationOutbox, invitations: IInvitationLinks, profiles: IProfiles
-    ) -> None:
+    def __init__(self, outbox: INotificationOutbox) -> None:
         self._outbox: INotificationOutbox = outbox
-        self._invitations: IInvitationLinks = invitations
-        self._profiles: IProfiles = profiles
 
     async def reserve(self, mail: InvitationMail) -> None:
-        link = await self._invitations.find(mail.invitation_id)
-        inviter = (
-            None
-            if link is None
-            else await self._profiles.profile(link.invitation.invited_by_user_id)
-        )
-        if link is None or inviter is None:
-            raise UseCaseError(Failure.NOT_FOUND)
-        notice = InvitationLinkNotice(
-            invitation_id=mail.invitation_id,
-            issued_at=mail.issued_at,
-            expires_at=mail.expires_at,
-            workspace_name=link.workspace_name,
-            inviter_name=inviter.name,
-        )
+        invitation_id, issued_at = mail.invitation_id, mail.issued_at
         await self._outbox.reserve(
-            None, f"{notice.kind}:{mail.invitation_id}:{mail.issued_at.isoformat()}", notice
+            None,
+            f"{NoticeKind.INVITATION_LINK}:{invitation_id}:{issued_at.isoformat()}",
+            InvitationLinkNotice(
+                invitation_id=invitation_id, issued_at=issued_at, expires_at=mail.expires_at
+            ),
         )
 
 
 def outbox_invitation_mail(session: AsyncSession) -> IInvitationMailQueue:
-    return OutboxInvitationMail(
-        NotificationOutboxRepository(session),
-        RedemptionRepository(session),
-        WorkspaceMembershipService(MembershipRepository(session)),
-    )
+    return OutboxInvitationMail(NotificationOutboxRepository(session))
 
 
 def invitation_service(session: Session) -> InvitationService:
