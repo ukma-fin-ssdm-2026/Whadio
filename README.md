@@ -190,7 +190,7 @@ The command prints a single-use link valid for 24 hours. Hand it to its intended
 privately; issuing another link for the same address invalidates the earlier one. Only the token's
 hash is stored. An existing account is refused; use `whadio links password-reset` to recover it.
 
-The registration page is not available yet. To redeem the link through the API, take the
+The link opens the web app's registration page. To redeem it through the API instead, take the
 registration ID from `/registrations/<id>` and the token from `#token=<token>`, then send:
 
 ```bash
@@ -220,9 +220,8 @@ uv run whadio links password-reset --email person@example.com
 ```
 
 The reset link is single-use and valid for one hour, in either registration mode. Reissuing it
-invalidates the previous link. The SPA has no reset page yet
-([#189](https://github.com/ukma-fin-ssdm-2026/Whadio/issues/189)). To redeem the link
-through the API, take the reset ID from `/password-resets/<id>` and the token from
+invalidates the previous link. The link opens the web app's reset page. To redeem it through the
+API instead, take the reset ID from `/password-resets/<id>` and the token from
 `#token=<token>`, then send:
 
 ```bash
