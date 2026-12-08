@@ -89,6 +89,14 @@ test("segments show their speaker and start time", () => {
   expect(screen.getByText("Olena Bondar").parentElement).toHaveTextContent("01:05");
 });
 
+test("a transcript shows its segment count", () => {
+  // Act
+  renderPanel();
+
+  // Assert
+  expect(screen.getByText("2")).toBeInTheDocument();
+});
+
 test("a segment without a speaker is labelled unknown", () => {
   // Act
   renderPanel();
