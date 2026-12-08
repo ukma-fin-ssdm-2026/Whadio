@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from ...accounts.enums import RegistrationMode
 from ...notifications.settings import NotificationSettings, SmtpSettings
+from ...processing.services import job_contracts
 from ...shared.errors import Failure, UseCaseError
 from ...shared.notes_llm import NotesLlm, OllamaLlm
 from .. import composition
@@ -40,7 +41,11 @@ def test_instance_is_public_and_defaults_to_invite_only(
     # Assert
     assert (response.status_code, InstanceRead.model_validate_json(response.content)) == (
         200,
-        InstanceRead(registration_mode=RegistrationMode.INVITE_ONLY, api_version=app.version),
+        InstanceRead(
+            registration_mode=RegistrationMode.INVITE_ONLY,
+            api_version=app.version,
+            job_contracts=job_contracts(),
+        ),
     )
 
 
@@ -77,6 +82,15 @@ def test_instance_reports_the_application_version() -> None:
     response = client.get("/api/v1/instance")
     # Assert
     assert InstanceRead.model_validate_json(response.content).api_version == app.version
+
+
+def test_instance_reports_the_fingerprint_of_its_job_contracts() -> None:
+    # Arrange
+    client = TestClient(create_app(web_settings=web_settings()))
+    # Act
+    response = client.get("/api/v1/instance")
+    # Assert
+    assert InstanceRead.model_validate_json(response.content).job_contracts == job_contracts()
 
 
 def test_invalid_registration_mode_is_refused() -> None:

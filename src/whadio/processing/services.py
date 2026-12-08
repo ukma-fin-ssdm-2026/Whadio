@@ -7,6 +7,7 @@ from uuid import UUID
 from ..accounts.enums import LlmProvider, NotesTemplate
 from ..accounts.services import IWorkspaceSettings
 from ..contracts.common import GlossaryEntry, Segment, Transcript
+from ..contracts.fingerprint import JOB_CONTRACTS
 from ..contracts.notes import (
     MAX_CONTEXT_MEETINGS,
     ContextMeeting,
@@ -58,6 +59,13 @@ TRANSCRIPT_EXISTS: Final = "transcript_exists"
 UNPUBLISHABLE: Final = "unpublishable"
 
 JobRequest = TranscriptionRequested | NotesRequested
+
+
+def job_contracts() -> str:
+    """The fingerprint of the job messages and queues; a worker consumes only while its own
+    fingerprint matches this one."""
+    return JOB_CONTRACTS
+
 
 _PROVIDERS: Final = {
     NotesProvider.WHADIO: LlmProvider.WHADIO,

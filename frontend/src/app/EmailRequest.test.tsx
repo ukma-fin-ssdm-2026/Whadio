@@ -40,7 +40,7 @@ const KINDS = [
 function reportMode(mode: Schemas["InstanceRead"]["registration_mode"]) {
   server.use(
     http.get("/api/v1/instance", ({ response }) =>
-      response(200).json({ registration_mode: mode, api_version: "1" }),
+      response(200).json({ registration_mode: mode, api_version: "1", job_contracts: "contracts" }),
     ),
   );
 }
@@ -56,7 +56,11 @@ function holdModeLookup() {
     http.get("/api/v1/instance", async ({ response }) => {
       started.resolve();
       await pending.promise;
-      return response(200).json({ registration_mode: "verified", api_version: "1" });
+      return response(200).json({
+        registration_mode: "verified",
+        api_version: "1",
+        job_contracts: "contracts",
+      });
     }),
   );
   return { started: started.promise, release: pending.resolve };
