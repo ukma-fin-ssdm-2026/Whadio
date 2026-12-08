@@ -4,6 +4,13 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-12-08
+
+### Added
+
+- Show recording upload progress ([#465](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/465))
+- Mark meetings with unnamed speakers ([#464](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/464))
+
 ## [0.31.0] - 2026-12-08
 
 ### Added
