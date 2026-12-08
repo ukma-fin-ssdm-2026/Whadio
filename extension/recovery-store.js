@@ -8,7 +8,8 @@ function open() {
       const recordings = request.result.createObjectStore(STORE, { keyPath: "id" });
       recordings.createIndex("metadata", ["owner.server", "owner.userId", "startedAt"]);
     };
-    request.onerror = () => reject(request.error);
+    request.onerror = () =>
+      reject(request.error ?? new Error("Recovery storage could not be opened."));
     request.onsuccess = () => resolve(request.result);
   });
 }
