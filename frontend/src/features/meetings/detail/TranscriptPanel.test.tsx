@@ -16,7 +16,11 @@ const EDITED = transcriptRead({
   ],
 });
 
-function renderPanel(changes: Partial<ComponentProps<typeof TranscriptPanel>> = {}) {
+type TranscriptPanelOverrides = Omit<Partial<ComponentProps<typeof TranscriptPanel>>, "meeting"> & {
+  meeting?: ComponentProps<typeof TranscriptPanel>["meeting"];
+};
+
+function renderPanel(changes: TranscriptPanelOverrides = {}) {
   return render(
     <TranscriptPanel
       meeting={{ id: "meeting", state: "processed", workspaceId: "workspace" }}
