@@ -48,7 +48,8 @@ Set these lines in `whadio-env`, replacing any earlier value of the same variabl
 WHADIO_ASR__STANDBY=true
 WHADIO_NOTES__STANDBY=true
 WHADIO_STORAGE__PUBLIC_ENDPOINT_URL=https://app.whadio.com
-WHADIO_ASR__JOB_TIMEOUT=PT4H
+WHADIO_ASR__JOB_TIMEOUT=P1DT4H
+WHADIO_JOB_RECOVERY__TRANSCRIPTION_RUNNING_LIMIT=P1DT5H
 ```
 
 ```bash
@@ -62,8 +63,12 @@ sudo -iu deploy sh -c 'cd /opt/whadio && infra/deploy/deploy.sh "$(git rev-parse
 ```
 
 The presigned links now point to `https://app.whadio.com`, which the GPU host reaches through its
-HTTPS tunnel. The four-hour limit lets the VM's CPU finish a long meeting when it takes over. The
-web keeps the Anthropic provider, so the notice in every workspace's settings stays true: the
+HTTPS tunnel. `P1DT4H` covers the longest recording the ASR worker accepts, 4 hours by default,
+at about seven times its length on the VM's CPU; `P1DT5H` stays above that limit plus the
+worker's startup time and its 5-minute margin. A long recording then finishes late on the VM
+instead of failing, but while it runs the VM takes no other transcription. A lost transcription
+result now takes about a day to recover, and the GPU host keeps its own shorter limit. The web
+keeps the Anthropic provider, so the notice in every workspace's settings stays true: the
 GPU host writes notes with Ollama, and the VM's standby worker with Claude.
 
 ## 2. A Windows PC
@@ -222,6 +227,7 @@ run `init` again and run the printed command on the VM.
 5. Restore the power. The PC starts, logs on, starts the distribution, Docker and the containers.
 6. Note when `list_consumers` shows the GPU host's consumers again. The standby worker must log
    "Standing by on transcription.requests", and the meeting must reach "processed" in the web app.
+7. Repeat with a recording longer than 40 minutes: the VM must finish it, hours later, not fail it.
 
 ## What the isolation covers
 
