@@ -1,15 +1,20 @@
 import asyncio
 import sys
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Final
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID, uuid4
 
 import pytest
-from aio_pika.abc import AbstractChannel, AbstractIncomingMessage, AbstractQueue
+from aio_pika.abc import (
+    AbstractChannel,
+    AbstractIncomingMessage,
+    AbstractQueue,
+    AbstractRobustConnection,
+)
 from pydantic import HttpUrl
 
 from ...contracts.common import JobKind, Transcript
@@ -22,9 +27,11 @@ from ...contracts.transcription import (
     TranscriptReady,
 )
 from ...shared.broker import BrokerSettings, MessagePublisher, connect, declare_queue
+from .gate import ConsumeGate, Standby
 from .jobs import IResultMessage, RunFailure, WorkerSpec
 from .supervisor import (
     ConsumerOptions,
+    JobConsumer,
     JobSupervisor,
     PublishRetry,
     WorkerFailedError,
@@ -290,6 +297,41 @@ async def _stopping_ends_when_the_broker_never_answers(*, close_stalls: bool) ->
         connection_closed.set()
         stopping.cancel()
         await asyncio.gather(stopping, return_exceptions=True)
+
+
+async def _ignore(_message: AbstractIncomingMessage) -> None:
+    pass
+
+
+async def _probes_after_two_silent_counts() -> tuple[int, int, int]:
+    jobs = Mock(spec=AbstractQueue)
+    jobs.name = "jobs"
+    closes: list[AsyncMock] = []
+
+    async def never_answers(*_args: str, **_kwargs: bool) -> None:
+        await asyncio.Event().wait()
+
+    def open_probe() -> Mock:
+        underlay = Mock(queue_declare=AsyncMock(side_effect=never_answers))
+        closes.append(AsyncMock())
+        return Mock(get_underlay_channel=AsyncMock(return_value=underlay), close=closes[-1])
+
+    connection = Mock(spec=AbstractRobustConnection, channel=AsyncMock(side_effect=open_probe))
+    consumer = JobConsumer(jobs, _ignore, _OPTIONS, set(), connection)
+    gate = ConsumeGate(consumer, (Standby(),), deadline=timedelta(milliseconds=10))
+    for _ in range(2):
+        with suppress(TimeoutError):
+            await gate.settle()
+    await asyncio.sleep(0.05)
+    return len(closes), sum(close.await_count for close in closes), len(jobs.method_calls)
+
+
+def test_count_past_its_deadline_replaces_its_probe_channel_and_leaves_the_job_channel() -> None:
+    # Act
+    outcome = asyncio.run(_probes_after_two_silent_counts())
+
+    # Assert
+    assert outcome == (2, 2, 0)
 
 
 def test_job_is_acknowledged_only_after_its_result_is_published() -> None:
