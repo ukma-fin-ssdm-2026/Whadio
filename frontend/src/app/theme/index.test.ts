@@ -45,9 +45,9 @@ test("defines a light and a dark colour scheme", () => {
   expect(schemes).toEqual(expected);
 });
 
-test("follows the operating system's colour scheme", () => {
+test("supports manually selected colour schemes", () => {
   // Arrange
-  const expected = "media";
+  const expected = "class";
 
   // Act
   const selector = theme.colorSchemeSelector;
