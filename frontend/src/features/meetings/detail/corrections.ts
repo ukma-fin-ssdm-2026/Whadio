@@ -15,10 +15,18 @@ const MAX_CELLS = 250_000;
 
 // Sentence punctuation only: symbols such as `+` and `#` belong to terms like C++ and C#.
 const OPENING = /^[("'«“‘[{¿¡]+/u;
-const CLOSING = /[)"'»”’\]}.,;:!?…]+$/u;
+// A loop, not `/[…]+$/`: an unanchored run before `$` is retried from every position in it,
+// which takes quadratic time on a long run of punctuation that does not end the text.
+const CLOSING = new Set(")\"'»”’]}.,;:!?…");
+
+function withoutClosing(text: string) {
+  let end = text.length;
+  while (end > 0 && CLOSING.has(text.charAt(end - 1))) end--;
+  return text.slice(0, end);
+}
 
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
-const bare = (words: string[]) => words.join(" ").replace(OPENING, "").replace(CLOSING, "");
+const bare = (words: string[]) => withoutClosing(words.join(" ").replace(OPENING, ""));
 
 function commonTails(before: string[], after: string[]) {
   const width = after.length + 1;

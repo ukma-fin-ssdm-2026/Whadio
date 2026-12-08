@@ -84,7 +84,9 @@ test("a seek requested before metadata loads is applied when it becomes availabl
   );
   const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
   const play = vi.fn().mockResolvedValue(undefined);
+  const scrollIntoView = vi.fn();
   video.play = play;
+  video.scrollIntoView = scrollIntoView;
 
   // Act
   fireEvent.loadedMetadata(video);
@@ -93,6 +95,7 @@ test("a seek requested before metadata loads is applied when it becomes availabl
   expect(video.currentTime).toBe(65);
   expect(play).toHaveBeenCalledOnce();
   expect(onSeekApplied).toHaveBeenCalledOnce();
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
 });
 
 test("a seek with loaded metadata moves, reveals and plays the player", async () => {
@@ -131,7 +134,7 @@ test("a seek for a different meeting is ignored", async () => {
   );
   const play = vi.fn().mockResolvedValue(undefined);
   const { rerender } = renderWithProviders(
-    <RecordingPlayer meeting={availableMeeting} seekRequest={null} />,
+    <RecordingPlayer key={availableMeeting.id} meeting={availableMeeting} seekRequest={null} />,
   );
   const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
   Object.defineProperty(video, "readyState", { configurable: true, value: 1 });
@@ -140,14 +143,20 @@ test("a seek for a different meeting is ignored", async () => {
   // Act
   rerender(
     <RecordingPlayer
+      key={differentMeeting.id}
       meeting={differentMeeting}
       seekRequest={{ meetingId: availableMeeting.id, seconds: 65 }}
     />,
   );
 
   // Assert
-  expect(await screen.findByLabelText("Weekly sync recording")).not.toBe(video);
-  expect(play).not.toHaveBeenCalled();
+  const nextVideo = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  const nextPlay = vi.fn().mockResolvedValue(undefined);
+  expect(nextVideo).not.toBe(video);
+  nextVideo.play = nextPlay;
+  fireEvent.loadedMetadata(nextVideo);
+  expect(nextVideo.currentTime).toBe(0);
+  expect(nextPlay).not.toHaveBeenCalled();
 });
 
 test("an unavailable recording requests no link", async () => {

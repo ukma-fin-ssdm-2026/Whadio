@@ -72,7 +72,7 @@ export function TranscriptPanel({
                 Edit transcript
               </Button>
             )}
-            <Chip label={shown?.segments.length ?? 0} size="small" />
+            {shown && <Chip label={shown.segments.length} size="small" />}
           </Stack>
         </Stack>
         {shown?.is_edited && !editedBase && (
@@ -80,12 +80,14 @@ export function TranscriptPanel({
             {showsOriginal ? "View current transcript" : "View original transcript"}
           </Button>
         )}
-        <TextField
-          size="small"
-          placeholder="Search transcript"
-          value={query}
-          onChange={(event) => onQuery(event.target.value)}
-        />
+        {shown && (
+          <TextField
+            size="small"
+            placeholder="Search transcript"
+            value={query}
+            onChange={(event) => onQuery(event.target.value)}
+          />
+        )}
         {editedBase ? (
           <TranscriptEditor
             meeting={meeting}

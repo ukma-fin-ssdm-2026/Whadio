@@ -49,7 +49,7 @@ export function RecordingPlayer({
     if (video && video.readyState >= 1) {
       video.currentTime = seekRequest.seconds;
       pendingSeek.current = null;
-      video.scrollIntoView?.({ block: "nearest" });
+      video.scrollIntoView({ block: "nearest" });
       void video.play().catch(() => {});
       onSeekApplied?.(seekRequest);
     } else {
@@ -75,7 +75,7 @@ export function RecordingPlayer({
       const appliedSeek = pendingSeek.current;
       pendingSeek.current = null;
       resumeAt.current = null;
-      video.scrollIntoView?.({ block: "nearest" });
+      video.scrollIntoView({ block: "nearest" });
       void video.play().catch(() => {});
       onSeekApplied?.(appliedSeek);
       return;

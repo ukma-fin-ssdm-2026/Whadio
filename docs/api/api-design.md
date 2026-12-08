@@ -259,6 +259,8 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
     logged without request or token data.
 - **Errors:**
   - `403 INVITE_ONLY_INSTANCE`: the operator runs the instance invite-only.
+  - `429 RATE_LIMITED`: too many registration and reset requests from this IP address. The two
+    share one limit: 6 at once, then one every 12 seconds.
   - `503 INTEGRATION_UNAVAILABLE`: a required integration is unconfigured.
 
 #### `POST /registrations/{registration_id}/complete` · Create the account from a link
@@ -295,6 +297,8 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
     was used, issued again or expired while queued is not sent.
 - **Errors:**
   - `403 INVITE_ONLY_INSTANCE`: the operator runs the instance invite-only.
+  - `429 RATE_LIMITED`: too many registration and reset requests from this IP address. The two
+    share one limit: 6 at once, then one every 12 seconds.
   - `503 INTEGRATION_UNAVAILABLE`: a required integration is unconfigured.
 
 #### `POST /password-resets/{reset_id}/complete` · Set a new password from a link
@@ -486,6 +490,8 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
   - `404 NOT_FOUND`: no such workspace, or the caller is not a member.
   - `409 PERSONAL_WORKSPACE`: personal workspaces take no invitations.
   - `409 ALREADY_MEMBER`: the address belongs to a member.
+  - `429 RATE_LIMITED`: too many invitations from this IP address: 11 at once, then one every
+    6 seconds.
   - `429 INVITATION_LIMIT`: the caller reached 20 addresses today.
   - `429 INVITATION_COOLDOWN`: this address was invited to this workspace in the last day.
   - `503 INTEGRATION_UNAVAILABLE`: `WHADIO_PUBLIC_URL` is unset, or verified-mode email
@@ -1044,8 +1050,9 @@ These apply to many operations, so section 4 does not repeat them:
   different body (section 6.8).
 - **`409 IDEMPOTENCY_KEY_IN_USE`** *(designed)*: an `Idempotency-Key` whose first request is
   still running.
-- **`429 RATE_LIMITED`:** the reverse proxy's per-address limit. It is documented on sign-in
-  and on the registration and reset requests, where it matters most.
+- **`429 RATE_LIMITED`:** the reverse proxy's per-address limit on a `POST`. It applies only to
+  sign-in, the registration and reset requests and creating an invitation, and each of them
+  documents it.
 - **`404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`:** an unknown path, or a method the path does
   not support.
 - **`500 INTERNAL_ERROR`:** an unexpected failure. The body carries only the `request_id`.
@@ -1381,5 +1388,7 @@ OpenAI Codex implemented and verified the #180 dashboard and its API documentati
 The member endpoints (#184) were implemented with Claude Code and reviewed by the author.
 
 OpenAI Codex assisted with the #189 reset request endpoint and documentation.
+
+The per-address limits on link and invitation requests (#470) were documented with Claude Code.
 
 The upload preset contract (#362) was documented with OpenAI Codex.
