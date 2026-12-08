@@ -20,6 +20,13 @@ repos:
         args: [--maxkb=1024]
         stages: [pre-commit, manual]
       - id: check-yaml
+        exclude: ^compose\.gpu-host\.cpu\.yaml$
+      # A safe load has no constructor for Compose's !reset tag, so this file gets a syntax check.
+      - id: check-yaml
+        alias: check-yaml-compose-tags
+        name: check yaml (syntax only, for Compose's !reset tag)
+        args: [--unsafe]
+        files: ^compose\.gpu-host\.cpu\.yaml$
       - id: check-toml
       - id: check-json
       - id: detect-private-key
@@ -137,10 +144,10 @@ repos:
         types: [text]
 
       - id: compose-schema
-        name: compose.yaml follows the Compose specification
+        name: Compose files follow the Compose specification
         language: unsupported
         entry: uv run --frozen check-jsonschema --builtin-schema vendor.compose-spec
-        files: ^compose\.yaml$
+        files: ^compose(\.gpu-host)?\.yaml$
 
       - id: dependabot-schema
         name: dependabot.yml follows its schema

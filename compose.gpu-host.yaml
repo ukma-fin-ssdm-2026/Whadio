@@ -1,0 +1,145 @@
+# The GPU host of a public instance: the ASR worker, the notes worker and Ollama on a network
+# without internet access. They reach the main host only through two SSH tunnels that this host
+# opens, which infra/gpu-host/vm-tunnel.sh allows on the main host. Apply after compose.yaml, and
+# after compose.cuda.yaml on NVIDIA hosts; compose.gpu-host.cpu.yaml runs it without NVIDIA.
+# Profiles: `gpu-host-setup` downloads the models once, with internet access; `gpu-host` runs.
+# No !override or !reset, which the schema check cannot parse: the services keep compose.yaml's
+# profiles and optional dependencies, which stay inactive here, and llm-runtime's port, which
+# Docker does not publish from an internal network.
+
+x-logging: &logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "5"
+
+x-isolated: &isolated
+  # Docker starts these again after a power loss; `on-failure` would leave them stopped.
+  restart: unless-stopped
+  read_only: true
+  # The ASR worker keeps a recording of up to 500 MiB here while it decodes it.
+  tmpfs: [/tmp:size=600m]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [internal]
+
+x-tunnel: &tunnel
+  build: infra/gpu-host/tunnel
+  image: whadio-tunnel:${IMAGE_TAG:-dev}
+  profiles: [gpu-host]
+  logging: *logging
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes:
+    - ${GPU_HOST_SSH_DIR:-/opt/whadio-gpu-host/ssh}:/ssh:ro
+  healthcheck:
+    test: [CMD-SHELL, nc -z 127.0.0.1 "$$FORWARD_PORT"]
+    interval: 5s
+    timeout: 5s
+    retries: 20
+
+x-vm: &vm
+  # Not the instance host's name: on the internal network that name leads to https-tunnel.
+  VM_HOST: ${GPU_HOST_VM_HOST:?set GPU_HOST_VM_HOST to the main host's IP address}
+  VM_PORT: ${GPU_HOST_VM_PORT:-22}
+
+x-primary: &primary
+  WHADIO_INSTANCE_URL: https://${GPU_HOST_INSTANCE_HOST:-app.whadio.com}/
+
+services:
+  broker-tunnel:
+    <<: *tunnel
+    environment:
+      <<: *vm
+      FORWARD_PORT: "5672"
+    networks:
+      egress:
+      internal:
+        aliases: [rabbitmq]
+
+  # TLS stays end to end: the workers check the instance's own certificate.
+  https-tunnel:
+    <<: *tunnel
+    environment:
+      <<: *vm
+      FORWARD_PORT: "443"
+    networks:
+      egress:
+      internal:
+        aliases: ["${GPU_HOST_INSTANCE_HOST:-app.whadio.com}"]
+
+  asr-worker:
+    <<: *isolated
+    profiles: [gpu-host]
+    depends_on:
+      broker-tunnel:
+        condition: service_healthy
+    environment:
+      <<: *primary
+      # aiormq reads the heartbeat from the URL: RabbitMQ drops a dead tunnel in about 35 s, aiormq in 48 s.
+      WHADIO_BROKER__URL: amqp://whadio-asr:${RABBITMQ_ASR_PASSWORD:-}@rabbitmq:5672/whadio?heartbeat=15
+      WHADIO_ASR__CONSUMER_PRIORITY: "10"
+      HF_HUB_OFFLINE: "1"
+      # pyannote imports matplotlib, which otherwise warns that the home folder is read-only.
+      MPLCONFIGDIR: /tmp/matplotlib
+    volumes:
+      - asr-models:/var/cache/huggingface:ro
+
+  notes-worker:
+    <<: *isolated
+    profiles: [gpu-host]
+    depends_on:
+      broker-tunnel:
+        condition: service_healthy
+      llm-runtime:
+        condition: service_healthy
+    environment:
+      <<: *primary
+      WHADIO_BROKER__URL: amqp://whadio-notes:${RABBITMQ_NOTES_PASSWORD:-}@rabbitmq:5672/whadio?heartbeat=15
+      WHADIO_NOTES__CONSUMER_PRIORITY: "10"
+      # No provider key reaches this host (ADR-004): the main host's worker covers Claude.
+      WHADIO_NOTES__LLM__PROVIDER: ollama
+      WHADIO_NOTES__CONCURRENCY: "1"
+
+  llm-runtime:
+    <<: *isolated
+    profiles: [gpu-host]
+
+  asr-models:
+    build: .
+    image: ${IMAGE_REPOSITORY:-whadio}:${IMAGE_TAG:-dev}
+    profiles: [gpu-host-setup]
+    logging: *logging
+    command: [asr-models]
+    environment:
+      WHADIO_LOG_LEVEL:
+      WHADIO_ASR__DIARIZATION__HF_TOKEN: ${WHADIO_ASR__DIARIZATION__HF_TOKEN:-}
+      WHADIO_ASR__RECOGNIZER: ${WHADIO_ASR__RECOGNIZER:-parakeet}
+      WHADIO_ASR__PARAKEET__MODEL:
+      WHADIO_ASR__PARAKEET__QUANTIZATION:
+      WHADIO_ASR__WHISPER__MODEL:
+      WHADIO_ASR__DIARIZATION__MODEL:
+    volumes:
+      - asr-models:/var/cache/huggingface
+    networks: [egress]
+
+  # Its own Ollama server: llm-runtime has no internet access to pull from.
+  llm-models:
+    image: ollama/ollama:0.35.1
+    profiles: [gpu-host-setup]
+    logging: *logging
+    entrypoint:
+      [sh, -c, "ollama serve & until ollama list > /dev/null 2>&1; do sleep 1; done; exec sh /pull.sh"]
+    environment:
+      LLM_MODEL: ${WHADIO_NOTES__LLM__MODEL:-}
+    volumes:
+      - llm-models:/root/.ollama
+      - ./infra/ollama/pull.sh:/pull.sh:ro
+    networks: [egress]
+
+networks:
+  internal:
+    internal: true
+  egress:
