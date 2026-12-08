@@ -26,7 +26,7 @@ jobs:
   repeat:
     name: Repeat the whole test suite
     # One job, no matrix: a matrix would hold several of the shared runners at once.
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_RUNNER && fromJSON(vars.CI_RUNNER) || 'ubuntu-latest' }}
     # Ten repeats of about ten minutes each, with headroom.
     timeout-minutes: 150
     defaults:
