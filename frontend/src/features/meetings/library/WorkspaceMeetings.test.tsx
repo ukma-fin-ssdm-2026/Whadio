@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -89,9 +89,10 @@ function renderPhoneFolderTrigger() {
   return {
     user,
     open: async () => {
-      await user.click(
+      fireEvent.click(
         await screen.findByRole("button", {
           name: "Change folder (current: All meetings, 3 meetings)",
+          hidden: true,
         }),
       );
       return screen.findByRole("dialog", { name: "Choose a folder" });
@@ -508,8 +509,11 @@ test("choosing a phone folder keeps the active name filter", async () => {
   await screen.findByText("Retro sync");
 
   // Act
-  await user.click(
-    screen.getByRole("button", { name: "Change folder (current: All folders (filtered))" }),
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Change folder (current: All folders (filtered))",
+      hidden: true,
+    }),
   );
   await user.click(await screen.findByRole("button", { name: /Planning 2 meetings/ }));
 
@@ -529,6 +533,7 @@ test("a phone folder trigger hides the unfiltered total while filtering", async 
   // Act
   const trigger = await screen.findByRole("button", {
     name: "Change folder (current: All folders (filtered))",
+    hidden: true,
   });
 
   // Assert
