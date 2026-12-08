@@ -310,6 +310,8 @@ services:
       WHADIO_NOTES__CHARS_PER_TOKEN:
       WHADIO_NOTES__JOB_TIMEOUT:
       WHADIO_NOTES__SHUTDOWN_GRACE:
+      WHADIO_NOTES__CONSUMER_PRIORITY:
+      WHADIO_NOTES__STANDBY:
       # Not BASE_URL from .env: that is the host's address, which a container cannot use.
       WHADIO_NOTES__LLM__BASE_URL: ${LLM_RUNTIME_URL:-http://llm-runtime:11434}
 
@@ -340,6 +342,8 @@ services:
       WHADIO_ASR__JOB_TIMEOUT:
       WHADIO_ASR__STARTUP_TIMEOUT:
       WHADIO_ASR__SHUTDOWN_GRACE:
+      WHADIO_ASR__CONSUMER_PRIORITY:
+      WHADIO_ASR__STANDBY:
     volumes:
       - asr-models:/var/cache/huggingface
 

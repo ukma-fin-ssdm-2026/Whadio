@@ -63,6 +63,20 @@ def test_settings_read_the_hugging_face_token_from_the_dotenv_file(tmp_path: Pat
     assert token.get_secret_value() == "from-the-file"
 
 
+def test_settings_read_the_consumer_priority_and_standby_mode(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv("WHADIO_ASR__CONSUMER_PRIORITY", "10")
+    monkeypatch.setenv("WHADIO_ASR__STANDBY", "true")
+
+    # Act
+    asr = load_asr_worker_settings().asr
+
+    # Assert
+    assert (asr.consumer_priority, asr.standby) == (10, True)
+
+
 def test_settings_read_the_candidate_languages_as_a_json_list(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

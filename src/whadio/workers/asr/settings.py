@@ -7,6 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from ...contracts.common import LanguageCode
 from ...shared.broker import BrokerSettings
 from ...shared.logs import LogLevel
+from ..supervision.settings import ConsumerSettings
 from .diarization.device import DiarizationDevice
 from .recognition import RecognizerKind
 
@@ -52,7 +53,7 @@ class DiarizationSettings(BaseModel):
     )
 
 
-class AsrSettings(BaseModel):
+class AsrSettings(ConsumerSettings):
     recognizer: RecognizerKind = Field(
         default=RecognizerKind.PARAKEET,
         description="Speech recognition model; only Whisper uses the workspace glossary",
