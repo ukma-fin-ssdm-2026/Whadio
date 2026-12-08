@@ -41,14 +41,14 @@ function serveCreated() {
   );
 }
 
-function controlUploadEvents() {
+function controlUploadEvents(
+  progress: ProgressEventInit = { lengthComputable: true, loaded: 55, total: 220 },
+) {
   let request: XMLHttpRequest | undefined;
   vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (this: XMLHttpRequest) {
     request = this;
     setTimeout(() => {
-      this.upload.dispatchEvent(
-        new ProgressEvent("progress", { lengthComputable: true, loaded: 221, total: 221 }),
-      );
+      this.upload.dispatchEvent(new ProgressEvent("progress", progress));
     }, 0);
   });
   return {
@@ -109,7 +109,7 @@ test("a finished upload closes the dialog", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
-test("an upload reports its progress and waits for the server after sending the file", async () => {
+test("an upload reports its percentage and waits for the server after sending the file", async () => {
   // Arrange
   const request = controlUploadEvents();
   const { user } = await openDialog();
@@ -121,11 +121,10 @@ test("an upload reports its progress and waits for the server after sending the 
   await user.click(screen.getByRole("button", { name: "Queue processing" }));
 
   // Assert
-  const progressText = await screen.findByText(/Uploading recording: (\d+)%/);
-  const percent = progressText.textContent?.match(/(\d+)%/)?.[1];
+  expect(await screen.findByText("25%")).toBeInTheDocument();
   expect(screen.getByRole("progressbar", { name: "Upload progress" })).toHaveAttribute(
     "aria-valuenow",
-    percent,
+    "25",
   );
 
   // Act
@@ -133,6 +132,29 @@ test("an upload reports its progress and waits for the server after sending the 
 
   // Assert
   expect(await screen.findByText("Upload sent; waiting for the server...")).toBeInTheDocument();
+
+  // Act
+  request.finish();
+
+  // Assert
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+});
+
+test("an upload with an unknown size uses indeterminate progress", async () => {
+  // Arrange
+  const request = controlUploadEvents({ lengthComputable: false, loaded: 55, total: 220 });
+  const { user } = await openDialog();
+  const input = document.querySelector("input[type=file]");
+  if (!(input instanceof HTMLInputElement)) throw new Error("The dialog has no file input.");
+  await user.upload(input, RECORDING);
+
+  // Act
+  await user.click(screen.getByRole("button", { name: "Queue processing" }));
+
+  // Assert
+  const progress = await screen.findByRole("progressbar", { name: "Upload progress" });
+  expect(progress).not.toHaveAttribute("aria-valuenow");
+  expect(screen.queryByText(/%/)).not.toBeInTheDocument();
 
   // Act
   request.finish();
@@ -170,7 +192,7 @@ test("a network error shows its message and allows another upload", async () => 
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
-test.for(["Cancel", "Escape"] as const)(
+test.for(["Close", "Escape"] as const)(
   "closing with %s keeps the upload running",
   async (close) => {
     // Arrange
@@ -184,8 +206,8 @@ test.for(["Cancel", "Escape"] as const)(
     await screen.findByRole("progressbar", { name: "Upload progress" });
 
     // Act
-    if (close === "Cancel") {
-      await user.click(screen.getByRole("button", { name: "Cancel" }));
+    if (close === "Close") {
+      await user.click(screen.getByRole("button", { name: "Close" }));
     } else {
       fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     }

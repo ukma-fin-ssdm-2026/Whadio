@@ -142,7 +142,7 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
                 </Typography>
                 {uploadProgress !== null && !uploadSent && (
                   <Typography variant="body2" aria-hidden="true">
-                    {`Uploading recording: ${uploadProgress}%`}
+                    {`${uploadProgress}%`}
                   </Typography>
                 )}
                 <LinearProgress
@@ -155,7 +155,7 @@ export function UploadPanel({ workspaceId, renderPresetField, onUploaded }: Uplo
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>Cancel</Button>
+          <Button onClick={() => setOpen(false)}>{upload.isPending ? "Close" : "Cancel"}</Button>
           <Button variant="contained" disabled={upload.isPending} onClick={submit}>
             {upload.isPending ? "Uploading..." : "Queue processing"}
           </Button>
