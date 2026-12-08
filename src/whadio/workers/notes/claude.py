@@ -35,6 +35,9 @@ class ClaudeChatModel:
     def provider(self) -> NotesProvider:
         return NotesProvider(AnthropicLlm.reported_provider)
 
+    async def check_available(self) -> None:
+        pass
+
     async def complete(self, prompt: Prompt) -> Completion:
         try:
             response = await self._client.beta.messages.create(

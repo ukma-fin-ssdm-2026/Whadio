@@ -364,7 +364,7 @@
           "accounts"
         ],
         "summary": "Describe this instance",
-        "description": "Public. Returns the registration mode and API version so the web app can decide whether to offer registration and password reset.",
+        "description": "Public. Returns the registration mode and API version so the web app can decide whether to offer registration and password reset, and the job contracts' fingerprint so a worker can check that it speaks this instance's job messages.",
         "operationId": "instance_api_v1_instance_get",
         "responses": {
           "200": {
@@ -7453,12 +7453,18 @@
             "type": "string",
             "title": "Api Version",
             "description": "Version of the Web API"
+          },
+          "job_contracts": {
+            "type": "string",
+            "title": "Job Contracts",
+            "description": "Fingerprint of the job messages and queues this instance exchanges with its workers; a worker takes jobs only while its own fingerprint matches"
           }
         },
         "type": "object",
         "required": [
           "registration_mode",
-          "api_version"
+          "api_version",
+          "job_contracts"
         ],
         "title": "InstanceRead"
       },

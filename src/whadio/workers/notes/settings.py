@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from ...shared.broker import BrokerSettings
 from ...shared.logs import LogLevel
 from ...shared.notes_llm import AnthropicLlm, OllamaLlm
-from ..supervision.settings import ConsumerSettings
+from ..supervision.settings import ConsumerSettings, InstanceUrl, JobPublisher
 from .claude import Effort
 
 _MIN_PROMPT_TOKENS: Final = 1_000
@@ -97,6 +97,8 @@ class NotesWorkerSettings(BaseSettings):
 
     log_level: LogLevel = Field(default="INFO", description="Lowest level of logged records")
     broker: BrokerSettings = Field(description="Connection to RabbitMQ")
+    job_publisher: JobPublisher = None
+    instance_url: InstanceUrl = None
     notes: NotesSettings = Field(description="The language model and the job limits")
 
 

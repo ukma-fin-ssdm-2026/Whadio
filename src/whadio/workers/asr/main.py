@@ -10,6 +10,7 @@ from ...contracts.common import JobKind
 from ...contracts.queues import TRANSCRIPTION_REQUESTS
 from ...contracts.transcription import TranscriptionRequested
 from ...shared.logs import configure_logging
+from ..supervision.instance import contract_check
 from ..supervision.jobs import WorkerSpec
 from ..supervision.slots import ProcessSlot, SlotPool, slot_program
 from ..supervision.supervisor import ConsumerOptions, serve_jobs
@@ -49,15 +50,18 @@ async def serve(settings: AsrWorkerSettings) -> None:
     for signal_number in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signal_number, stop.set)
     asr = settings.asr
-    options = ConsumerOptions(
-        concurrency=asr.slots,
-        # A job first waits for its slot to restart a process that crashed or overran.
-        consumer_timeout=asr.startup_timeout + asr.job_timeout + _CONSUMER_TIMEOUT_MARGIN,
-        shutdown_grace=asr.shutdown_grace,
-        priority=asr.consumer_priority,
-        standby=asr.standby,
-    )
-    await serve_jobs(ASR_WORKER, build_runner(settings), settings.broker, options, stop)
+    async with contract_check(settings.instance_url) as contracts:
+        options = ConsumerOptions(
+            concurrency=asr.slots,
+            # A job first waits for its slot to restart a process that crashed or overran.
+            consumer_timeout=asr.startup_timeout + asr.job_timeout + _CONSUMER_TIMEOUT_MARGIN,
+            shutdown_grace=asr.shutdown_grace,
+            priority=asr.consumer_priority,
+            standby=asr.standby,
+            job_publisher=settings.job_publisher,
+            contracts=contracts,
+        )
+        await serve_jobs(ASR_WORKER, build_runner(settings), settings.broker, options, stop)
 
 
 def main() -> None:

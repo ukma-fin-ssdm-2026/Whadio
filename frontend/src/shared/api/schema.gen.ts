@@ -93,7 +93,7 @@ export interface paths {
         };
         /**
          * Describe this instance
-         * @description Public. Returns the registration mode and API version so the web app can decide whether to offer registration and password reset.
+         * @description Public. Returns the registration mode and API version so the web app can decide whether to offer registration and password reset, and the job contracts' fingerprint so a worker can check that it speaks this instance's job messages.
          */
         get: operations["instance_api_v1_instance_get"];
         put?: never;
@@ -1372,6 +1372,11 @@ export interface components {
              * @description Version of the Web API
              */
             api_version: string;
+            /**
+             * Job Contracts
+             * @description Fingerprint of the job messages and queues this instance exchanges with its workers; a worker takes jobs only while its own fingerprint matches
+             */
+            job_contracts: string;
         };
         /** InvitationCreate */
         InvitationCreate: {

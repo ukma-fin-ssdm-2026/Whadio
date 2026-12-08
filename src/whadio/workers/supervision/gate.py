@@ -9,7 +9,7 @@ from aio_pika.exceptions import AMQPError, ChannelInvalidStateError
 
 logger = logging.getLogger(__name__)
 
-_BROKER_ERRORS: Final = (AMQPError, ChannelInvalidStateError, OSError)
+BROKER_ERRORS: Final = (AMQPError, ChannelInvalidStateError, OSError)
 
 
 class IConsumeCondition(Protocol):
@@ -63,6 +63,8 @@ class ConsumeGate:
         self._deadline: timedelta = deadline
         self._announced: bool | None = None
         self._change: asyncio.Task[None] | None = None
+        # A job that fails validation settles the gate between two of its checks.
+        self._lock: asyncio.Lock = asyncio.Lock()
 
     @property
     def conditional(self) -> bool:
@@ -73,7 +75,8 @@ class ConsumeGate:
         self._announce()
 
     async def settle(self) -> None:
-        change = None if self._changing() else await self._decide()
+        async with self._lock:
+            change = None if self._changing() else await self._decide()
         if change is not None:
             # Waited for, never cancelled: aiormq closes the channel of a cancelled call, and
             # closing the job channel would return every running job to the queue. A silent
@@ -116,7 +119,7 @@ class ConsumeGate:
     async def _stop(self) -> None:
         try:
             await self._consumer.stop()
-        except _BROKER_ERRORS as error:
+        except BROKER_ERRORS as error:
             logger.warning(
                 "Cancelling the consumer of %s failed on %r", self._consumer.queue, error
             )
@@ -157,7 +160,7 @@ async def keep_deciding(
         while not stop.is_set():
             try:
                 await gate.settle()
-            except _BROKER_ERRORS as error:
+            except BROKER_ERRORS as error:
                 logger.warning(
                     "Deciding whether to consume failed on %r; deciding again in %s",
                     error,

@@ -7,7 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from ...contracts.common import LanguageCode
 from ...shared.broker import BrokerSettings
 from ...shared.logs import LogLevel
-from ..supervision.settings import ConsumerSettings
+from ..supervision.settings import ConsumerSettings, InstanceUrl, JobPublisher
 from .diarization.device import DiarizationDevice
 from .recognition import RecognizerKind
 
@@ -114,6 +114,8 @@ class AsrWorkerSettings(BaseSettings):
 
     log_level: LogLevel = Field(default="INFO", description="Lowest level of logged records")
     broker: BrokerSettings = Field(description="Connection to RabbitMQ")
+    job_publisher: JobPublisher = None
+    instance_url: InstanceUrl = None
     asr: AsrSettings = Field(
         default_factory=AsrSettings, description="The models and the job limits"
     )

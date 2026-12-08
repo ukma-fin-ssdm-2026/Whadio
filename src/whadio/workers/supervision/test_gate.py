@@ -6,6 +6,8 @@ import pytest
 from aio_pika.exceptions import ChannelClosed, ConnectionClosed
 
 from .gate import ConsumeGate, IConsumeCondition, Standby, keep_deciding, open_gate
+from .instance import ContractCheck, InstanceUnavailableError
+from .supervisor import recheck_contracts
 
 _DEADLINE = timedelta(milliseconds=50)
 
@@ -42,6 +44,7 @@ class _Consumer:
 
     async def count(self) -> int:
         self.counted += 1
+        await asyncio.sleep(0)
         await self._hang_once("count")
         if self.broken:
             self.broken -= 1
@@ -178,6 +181,37 @@ def test_conditions_do_not_see_the_workers_own_cancelled_consumer() -> None:
     assert condition.seen == [1]
 
 
+def test_concurrent_decisions_start_one_consumer() -> None:
+    # Arrange
+    consumer = _Consumer(0)
+    gate = ConsumeGate(consumer, (), deadline=_DEADLINE)
+
+    async def decide_twice() -> None:
+        await asyncio.gather(gate.settle(), gate.settle())
+
+    # Act
+    asyncio.run(decide_twice())
+
+    # Assert
+    assert consumer.calls == ["start"]
+
+
+def test_decision_waiting_behind_one_the_broker_never_answers_still_runs() -> None:
+    # Arrange
+    consumer = _Consumer(0, hangs=("count",))
+    gate = ConsumeGate(consumer, (), deadline=_DEADLINE)
+
+    async def decide_twice() -> None:
+        async with asyncio.timeout(5):
+            await asyncio.gather(gate.settle(), gate.settle(), return_exceptions=True)
+
+    # Act
+    asyncio.run(decide_twice())
+
+    # Assert
+    assert consumer.calls == ["start"]
+
+
 def test_gate_logs_each_change_of_its_decision_once(caplog: pytest.LogCaptureFixture) -> None:
     # Arrange
     consumer = _Consumer(1)
@@ -259,3 +293,53 @@ def test_unexpected_error_while_deciding_stops_the_worker() -> None:
 
     # Assert
     assert stopped
+
+
+class _Instance:
+    url: str = "https://whadio.test/"
+
+    def __init__(self, *answers: str | None) -> None:
+        self._answers: list[str | None] = list(answers)
+
+    async def job_contracts(self) -> str:
+        answer = self._answers.pop(0) if len(self._answers) > 1 else self._answers[0]
+        if answer is None:
+            raise InstanceUnavailableError("HTTPStatusError")
+        return answer
+
+
+async def _recheck_after_a_match(consumer: _Consumer, *answers: str | None) -> tuple[bool, bool]:
+    contracts = ContractCheck(_Instance("own", *answers), "own")
+    gate = ConsumeGate(consumer, (contracts,), deadline=_DEADLINE)
+    await gate.settle()
+    recheck = recheck_contracts(gate, contracts)
+    assert recheck is not None
+    return await recheck(), consumer.consuming
+
+
+def test_recheck_without_a_fresh_answer_stands_by_and_returns_the_job() -> None:
+    # Act
+    outcome = asyncio.run(_recheck_after_a_match(_Consumer(0), None))
+
+    # Assert
+    assert outcome == (False, False)
+
+
+def test_recheck_that_fails_on_the_broker_returns_the_job() -> None:
+    # Arrange
+    consumer = _Consumer(0)
+
+    async def scenario() -> tuple[bool, bool]:
+        contracts = ContractCheck(_Instance("own", None), "own")
+        gate = ConsumeGate(consumer, (contracts,), deadline=_DEADLINE)
+        await gate.settle()
+        consumer.broken = 1
+        recheck = recheck_contracts(gate, contracts)
+        assert recheck is not None
+        return await recheck(), consumer.consuming
+
+    # Act
+    outcome = asyncio.run(scenario())
+
+    # Assert
+    assert outcome == (False, True)

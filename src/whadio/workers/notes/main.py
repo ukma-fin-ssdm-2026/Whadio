@@ -12,6 +12,7 @@ from ...contracts.common import JobKind
 from ...contracts.notes import NotesRequested
 from ...contracts.queues import NOTES_REQUESTS
 from ...shared.logs import configure_logging
+from ..supervision.instance import contract_check
 from ..supervision.jobs import WorkerSpec
 from ..supervision.runners import InlineRunner
 from ..supervision.supervisor import ConsumerOptions, serve_jobs
@@ -80,14 +81,21 @@ async def serve(settings: NotesWorkerSettings) -> None:
     for signal_number in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signal_number, stop.set)
     notes = settings.notes
-    options = ConsumerOptions(
-        concurrency=notes.concurrency,
-        consumer_timeout=notes.job_timeout + _CONSUMER_TIMEOUT_MARGIN,
-        shutdown_grace=notes.shutdown_grace,
-        priority=notes.consumer_priority,
-        standby=notes.standby,
-    )
-    async with open_chat_model(notes) as model:
+    async with (
+        open_chat_model(notes) as model,
+        contract_check(settings.instance_url) as contracts,
+    ):
+        # Fails the start, so Compose restarts the worker and a standby worker keeps the queue.
+        await model.check_available()
+        options = ConsumerOptions(
+            concurrency=notes.concurrency,
+            consumer_timeout=notes.job_timeout + _CONSUMER_TIMEOUT_MARGIN,
+            shutdown_grace=notes.shutdown_grace,
+            priority=notes.consumer_priority,
+            standby=notes.standby,
+            job_publisher=settings.job_publisher,
+            contracts=contracts,
+        )
         await serve_jobs(NOTES_WORKER, build_runner(notes, model), settings.broker, options, stop)
 
 

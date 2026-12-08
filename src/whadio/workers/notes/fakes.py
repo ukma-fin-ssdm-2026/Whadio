@@ -27,6 +27,10 @@ class ScriptedChatModel(IChatModel):
         return self._provider
 
     @override
+    async def check_available(self) -> None:
+        pass
+
+    @override
     async def complete(self, prompt: Prompt) -> Completion:
         self.prompts.append(prompt)
         if not self._answers:

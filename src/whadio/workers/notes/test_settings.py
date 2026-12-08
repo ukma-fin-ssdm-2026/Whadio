@@ -61,6 +61,23 @@ def test_settings_read_the_consumer_priority_and_standby_mode(
     assert (notes.consumer_priority, notes.standby) == (-1, True)
 
 
+def test_settings_read_the_job_publisher_and_the_instance(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setenv("WHADIO_JOB_PUBLISHER", "whadio")
+    monkeypatch.setenv("WHADIO_INSTANCE_URL", "https://whadio.example.com")
+
+    # Act
+    settings = load_notes_worker_settings()
+
+    # Assert
+    assert (settings.job_publisher, str(settings.instance_url)) == (
+        "whadio",
+        "https://whadio.example.com/",
+    )
+
+
 def test_settings_read_the_dotenv_file_of_the_working_directory(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

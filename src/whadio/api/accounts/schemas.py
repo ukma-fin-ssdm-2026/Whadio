@@ -223,6 +223,10 @@ class RegistrationComplete(Input):
 class InstanceRead(Output):
     registration_mode: RegistrationMode = Field(description="How this instance admits accounts")
     api_version: str = Field(description="Version of the Web API")
+    job_contracts: str = Field(
+        description="Fingerprint of the job messages and queues this instance exchanges with its "
+        "workers; a worker takes jobs only while its own fingerprint matches"
+    )
 
 
 def _ascii_local_part(email: str) -> str:

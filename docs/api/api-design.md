@@ -234,9 +234,12 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 
 #### `GET /instance` · Describe this instance
 
-- **Status:** Implemented · **Caller:** public · **Success:** `200`, the registration mode and
-  the API version
-- **Rules:** tells the web app whether to offer registration and password reset.
+- **Status:** Implemented · **Caller:** public · **Success:** `200`, the registration mode, the
+  API version and `job_contracts`, the fingerprint of the job messages and queues
+- **Rules:**
+  - Tells the web app whether to offer registration and password reset.
+  - A worker set up with this instance's URL takes jobs only while its own `job_contracts`
+    matches.
 - **Errors:** none.
 
 #### `POST /registrations` · Request a registration link
