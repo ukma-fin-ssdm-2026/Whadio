@@ -149,7 +149,6 @@ export function MeetingDetail({
             <TranscriptPanel
               meeting={meeting}
               transcript={transcript}
-              pending={transcriptPending}
               missing={transcriptAnswer === null}
               loading={transcriptResult.isLoading}
               failed={transcriptResult.isError}
