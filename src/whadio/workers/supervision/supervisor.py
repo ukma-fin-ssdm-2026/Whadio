@@ -191,7 +191,10 @@ class JobSupervisor[J: JobMessage, R: IResultMessage]:
         if publisher is not None and delivery.user_id != publisher:
             # Acknowledged, not rejected: a dead letter would carry the forged job to the web.
             logger.warning(
-                "Dropped a message from %s that the web did not publish", self._spec.queue.name
+                "Dropped a message from %s published by %r, not by the web's user %r",
+                self._spec.queue.name,
+                delivery.user_id,
+                publisher,
             )
             await delivery.ack()
             return

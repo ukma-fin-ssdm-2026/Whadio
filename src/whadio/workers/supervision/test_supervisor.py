@@ -383,6 +383,19 @@ def test_message_the_web_did_not_publish_is_dropped_without_running(user_id: str
     assert events == ["ack"]
 
 
+def test_dropped_message_warning_names_the_sender_and_the_expected_publisher(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # Arrange
+    policy = SupervisorPolicy(retry=_RETRY, job_publisher=_WEB)
+
+    # Act
+    _supervise(_JOB.model_dump_json().encode(), _Runner(), policy, "whadio-asr")
+
+    # Assert
+    assert f"published by 'whadio-asr', not by the web's user '{_WEB}'" in caplog.text
+
+
 def test_job_the_web_published_runs_when_the_publisher_is_checked() -> None:
     # Arrange
     policy = SupervisorPolicy(retry=_RETRY, job_publisher=_WEB)
