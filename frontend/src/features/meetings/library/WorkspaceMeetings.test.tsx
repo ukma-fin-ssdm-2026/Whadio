@@ -89,15 +89,20 @@ function renderPhoneFolderTrigger() {
   return {
     user,
     open: async () => {
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: "Change folder (current: All meetings, 3 meetings)",
-          hidden: true,
-        }),
-      );
+      fireEvent.click(folderPickerTrigger());
       return screen.findByRole("dialog", { name: "Choose a folder" });
     },
   };
+}
+
+function folderPickerTrigger() {
+  const trigger = document.querySelector<HTMLButtonElement>(
+    'button[aria-haspopup="dialog"][aria-label^="Change folder"]',
+  );
+  if (!trigger) {
+    throw new Error("The folder picker trigger is missing");
+  }
+  return trigger;
 }
 
 const rowTitles = () =>
@@ -509,12 +514,7 @@ test("choosing a phone folder keeps the active name filter", async () => {
   await screen.findByText("Retro sync");
 
   // Act
-  fireEvent.click(
-    screen.getByRole("button", {
-      name: "Change folder (current: All folders (filtered))",
-      hidden: true,
-    }),
-  );
+  fireEvent.click(folderPickerTrigger());
   await user.click(await screen.findByRole("button", { name: /Planning 2 meetings/ }));
 
   // Assert
@@ -531,11 +531,9 @@ test("a phone folder trigger hides the unfiltered total while filtering", async 
   await user.type(await screen.findByPlaceholderText("Filter by name"), "retro");
 
   // Act
-  const trigger = await screen.findByRole("button", {
-    name: "Change folder (current: All folders (filtered))",
-    hidden: true,
-  });
+  const trigger = folderPickerTrigger();
 
   // Assert
+  expect(trigger).toHaveAttribute("aria-label", "Change folder (current: All folders (filtered))");
   expect(trigger).not.toHaveTextContent("3 meetings");
 });
