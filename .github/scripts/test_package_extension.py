@@ -76,7 +76,22 @@ def test_destination_outside_the_root_is_refused(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "version",
-    ["../../escaped", "1.0/../..", "1.0.0.0.0", "v1.0", "1.0-beta", "", "\u0661.\u0660", 1],
+    [
+        "../../escaped",
+        "1.0/../..",
+        "1.0.0.0.0",
+        "v1.0",
+        "1.0-beta",
+        "",
+        "\u0661.\u0660",
+        1,
+        "99999",
+        "1.65536",
+        "01",
+        "1.02",
+        "0",
+        "0.0.0",
+    ],
 )
 def test_version_chrome_would_not_accept_is_refused(tmp_path: Path, version: str | int) -> None:
     # Arrange
@@ -85,6 +100,18 @@ def test_version_chrome_would_not_accept_is_refused(tmp_path: Path, version: str
     # Act / Assert
     with pytest.raises(SystemExit, match="invalid version"):
         packager.package(source, tmp_path, tmp_path)
+
+
+@pytest.mark.parametrize("version", ["1", "0.1", "1.0.0.0", "65535.0.0.65535"])
+def test_version_chrome_accepts_names_the_archive(tmp_path: Path, version: str) -> None:
+    # Arrange
+    source = _extension(tmp_path, version)
+
+    # Act
+    archive = packager.package(source, tmp_path, tmp_path)
+
+    # Assert
+    assert archive.name == f"whadio-extension-{version}.zip"
 
 
 def test_manifest_without_version_is_refused(tmp_path: Path) -> None:
