@@ -1,7 +1,10 @@
 import asyncio
 import sys
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from typing import Final
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -187,13 +190,14 @@ async def _publish_job(
     channel: AbstractChannel,
     broker: BrokerSettings,
     spec: WorkerSpec[TranscriptionRequested, _Result],
+    job: TranscriptionRequested = _JOB,
 ) -> None:
     await MessagePublisher(channel, broker.user, timeout=broker.timeout).publish(
         spec.queue.name,
-        _JOB.model_dump_json().encode(),
+        job.model_dump_json().encode(),
         message_id=uuid4(),
-        message_type=_JOB.type,
-        correlation_id=str(_JOB.job_id),
+        message_type=job.type,
+        correlation_id=str(job.job_id),
     )
 
 
@@ -421,3 +425,231 @@ def test_worker_stops_its_runner_when_the_runner_fails_to_start(
 
     # Assert
     assert runner.stopped
+
+
+_CHECK: Final = timedelta(milliseconds=100)
+
+
+class _Recorder:
+    """Reports each job it runs as taken by `name`, and holds it until `release` is set."""
+
+    def __init__(self, name: str, taken: asyncio.Queue[tuple[str, UUID]]) -> None:
+        self._name: str = name
+        self._taken: asyncio.Queue[tuple[str, UUID]] = taken
+        self.started: asyncio.Event = asyncio.Event()
+        self.release: asyncio.Event = asyncio.Event()
+
+    async def start(self) -> None:
+        self.started.set()
+
+    async def run(self, job: TranscriptionRequested) -> _Result:
+        self._taken.put_nowait((self._name, job.job_id))
+        await self.release.wait()
+        return _READY
+
+    async def stop(self) -> None:
+        pass
+
+
+class _Failover:
+    """Workers and another consumer on an isolated queue, with what each of them took."""
+
+    def __init__(
+        self,
+        broker: BrokerSettings,
+        spec: WorkerSpec[TranscriptionRequested, _Result],
+        channel: AbstractChannel,
+        jobs: AbstractQueue,
+    ) -> None:
+        self.spec: WorkerSpec[TranscriptionRequested, _Result] = spec
+        self._broker: BrokerSettings = broker
+        self._channel: AbstractChannel = channel
+        self._jobs: AbstractQueue = jobs
+        self.taken: asyncio.Queue[tuple[str, UUID]] = asyncio.Queue()
+        self._workers: list[tuple[asyncio.Event, asyncio.Task[None]]] = []
+
+    def start(self, name: str, options: ConsumerOptions, *, held: bool = False) -> _Recorder:
+        runner = _Recorder(name, self.taken)
+        if not held:
+            runner.release.set()
+        stop = asyncio.Event()
+        task = asyncio.create_task(serve_jobs(self.spec, runner, self._broker, options, stop))
+        self._workers.append((stop, task))
+        return runner
+
+    async def stop_all(self) -> None:
+        for stop, task in self._workers:
+            stop.set()
+            await task
+        self._workers.clear()
+
+    async def consumers(self) -> int:
+        declared = await self._jobs.declare()
+        return declared.consumer_count or 0
+
+    async def until_consumers(self, count: int) -> None:
+        for _ in range(500):
+            if await self.consumers() == count:
+                return
+            await asyncio.sleep(0.02)
+        raise AssertionError(f"{self.spec.queue.name} never had {count} consumers")
+
+    async def publish(self) -> UUID:
+        job = _JOB.model_copy(update={"job_id": uuid4()})
+        await _publish_job(self._channel, self._broker, self.spec, job)
+        return job.job_id
+
+    async def next_taken(self) -> tuple[str, UUID]:
+        async with asyncio.timeout(20 * _CHECK.total_seconds()):
+            return await self.taken.get()
+
+    @asynccontextmanager
+    async def other_consumer(self) -> AsyncGenerator[None]:
+        async def take(message: AbstractIncomingMessage) -> None:
+            job = TranscriptionRequested.model_validate_json(message.body)
+            self.taken.put_nowait(("other", job.job_id))
+            await message.ack()
+
+        async with await connect(self._broker, name="other-consumer-test") as connection:
+            channel = await connection.channel()
+            jobs = await declare_queue(channel, self.spec.queue.name, self.spec.queue.arguments)
+            await jobs.consume(take)
+            yield
+
+
+@asynccontextmanager
+async def _failover(broker: BrokerSettings) -> AsyncGenerator[_Failover]:
+    async with await connect(broker, name="failover-test") as connection:
+        channel = await connection.channel()
+        spec = _isolated_spec()
+        jobs = await declare_queue(channel, spec.queue.name, spec.queue.arguments)
+        results = await declare_queue(channel, spec.results.name, spec.results.arguments)
+        failover = _Failover(broker, spec, channel, jobs)
+        try:
+            yield failover
+        finally:
+            await failover.stop_all()
+            await jobs.delete(if_unused=False, if_empty=False)
+            await results.delete(if_unused=False, if_empty=False)
+
+
+_STANDBY: Final = replace(_OPTIONS, standby=True, check_interval=_CHECK)
+
+
+async def _takers_of_jobs_beside_a_higher_priority_worker(broker: BrokerSettings) -> list[str]:
+    async with _failover(broker) as failover:
+        options = replace(_OPTIONS, concurrency=3, check_interval=_CHECK)
+        low = failover.start("low", options, held=True)
+        high = failover.start("high", replace(options, priority=10), held=True)
+        await failover.until_consumers(2)
+        for _ in range(3):
+            await failover.publish()
+        takers = [(await failover.next_taken())[0] for _ in range(3)]
+        low.release.set()
+        high.release.set()
+    return takers
+
+
+async def _consumers_beside_a_standby_worker(broker: BrokerSettings) -> int:
+    async with _failover(broker) as failover, failover.other_consumer():
+        await failover.start("standby", _STANDBY).started.wait()
+        await asyncio.sleep(3 * _CHECK.total_seconds())
+        return await failover.consumers()
+
+
+async def _taker_after_the_other_consumer_leaves(broker: BrokerSettings) -> str:
+    async with _failover(broker) as failover:
+        async with failover.other_consumer():
+            await failover.start("standby", _STANDBY).started.wait()
+            await asyncio.sleep(3 * _CHECK.total_seconds())
+        await failover.publish()
+        taker, _ = await failover.next_taken()
+    return taker
+
+
+async def _taker_after_the_other_consumer_returns(broker: BrokerSettings) -> str:
+    async with _failover(broker) as failover:
+        failover.start("standby", _STANDBY)
+        await failover.until_consumers(1)
+        async with failover.other_consumer():
+            await failover.until_consumers(1)
+            await failover.publish()
+            taker, _ = await failover.next_taken()
+    return taker
+
+
+async def _jobs_taken_while_a_standby_worker_finishes_one(
+    broker: BrokerSettings,
+) -> tuple[list[tuple[str, UUID]], list[tuple[str, UUID]]]:
+    async with _failover(broker) as failover:
+        standby = failover.start("standby", _STANDBY, held=True)
+        await failover.until_consumers(1)
+        expected = [("standby", await failover.publish())]
+        taken = [await failover.next_taken()]
+        async with failover.other_consumer():
+            await asyncio.sleep(3 * _CHECK.total_seconds())
+            expected.append(("other", await failover.publish()))
+            taken.append(await failover.next_taken())
+            standby.release.set()
+            await failover.until_consumers(1)
+            await failover.stop_all()
+            expected.append(("other", await failover.publish()))
+            taken.append(await failover.next_taken())
+    return taken, expected
+
+
+@pytest.mark.slow
+def test_idle_worker_with_the_higher_priority_takes_every_job(
+    rabbitmq_settings: BrokerSettings,
+) -> None:
+    # Act
+    takers = asyncio.run(_takers_of_jobs_beside_a_higher_priority_worker(rabbitmq_settings))
+
+    # Assert
+    assert takers == ["high"] * 3
+
+
+@pytest.mark.slow
+def test_standby_worker_does_not_consume_while_another_consumer_is_connected(
+    rabbitmq_settings: BrokerSettings,
+) -> None:
+    # Act
+    consumers = asyncio.run(_consumers_beside_a_standby_worker(rabbitmq_settings))
+
+    # Assert
+    assert consumers == 1
+
+
+@pytest.mark.slow
+def test_standby_worker_takes_the_waiting_job_once_the_other_consumer_leaves(
+    rabbitmq_settings: BrokerSettings,
+) -> None:
+    # Act
+    taker = asyncio.run(_taker_after_the_other_consumer_leaves(rabbitmq_settings))
+
+    # Assert
+    assert taker == "standby"
+
+
+@pytest.mark.slow
+def test_standby_worker_hands_the_next_job_to_a_returning_consumer(
+    rabbitmq_settings: BrokerSettings,
+) -> None:
+    # Act
+    taker = asyncio.run(_taker_after_the_other_consumer_returns(rabbitmq_settings))
+
+    # Assert
+    assert taker == "other"
+
+
+@pytest.mark.slow
+def test_standby_worker_finishes_and_acknowledges_the_job_it_holds_when_it_stands_by(
+    rabbitmq_settings: BrokerSettings,
+) -> None:
+    # Act
+    taken, expected = asyncio.run(
+        _jobs_taken_while_a_standby_worker_finishes_one(rabbitmq_settings)
+    )
+
+    # Assert
+    assert taken == expected
