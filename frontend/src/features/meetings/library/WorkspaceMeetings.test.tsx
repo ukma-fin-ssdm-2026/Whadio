@@ -82,6 +82,23 @@ function renderMeetings() {
   return renderWithProviders(<Library />);
 }
 
+function renderPhoneFolderTrigger() {
+  stubViewportWidth(390);
+  serveMeetings(() => page([FIRST]));
+  const { user } = renderMeetings();
+  return {
+    user,
+    open: async () => {
+      await user.click(
+        await screen.findByRole("button", {
+          name: "Change folder (current: All meetings, 3 meetings)",
+        }),
+      );
+      return screen.findByRole("dialog", { name: "Choose a folder" });
+    },
+  };
+}
+
 const rowTitles = () =>
   within(screen.getByRole("list", { name: "Meetings" }))
     .getAllByRole("listitem")
@@ -424,34 +441,21 @@ test("global name-filter results include their folder name", async () => {
 
 test("the phone folder trigger opens the folder picker", async () => {
   // Arrange
-  stubViewportWidth(390);
-  serveMeetings(() => page([FIRST]));
-  const { user } = renderMeetings();
+  const { open } = renderPhoneFolderTrigger();
 
   // Act
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Change folder (current: All meetings, 3 meetings)",
-    }),
-  );
+  const dialog = await open();
 
   // Assert
-  expect(await screen.findByRole("dialog", { name: "Choose a folder" })).toBeVisible();
+  expect(dialog).toBeVisible();
 });
 
 test("the phone folder picker filters folders by the search text", async () => {
   // Arrange
-  stubViewportWidth(390);
-  serveMeetings(() => page([FIRST]));
-  const { user } = renderMeetings();
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Change folder (current: All meetings, 3 meetings)",
-    }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Choose a folder" });
+  const { user, open } = renderPhoneFolderTrigger();
 
   // Act
+  const dialog = await open();
   await user.type(within(dialog).getByRole("textbox", { name: "Filter folders" }), "plan");
 
   // Assert
@@ -463,17 +467,10 @@ test("the phone folder picker filters folders by the search text", async () => {
 
 test("the phone folder picker explains when its search matches nothing", async () => {
   // Arrange
-  stubViewportWidth(390);
-  serveMeetings(() => page([FIRST]));
-  const { user } = renderMeetings();
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Change folder (current: All meetings, 3 meetings)",
-    }),
-  );
-  const dialog = await screen.findByRole("dialog", { name: "Choose a folder" });
+  const { user, open } = renderPhoneFolderTrigger();
 
   // Act
+  const dialog = await open();
   await user.type(within(dialog).getByRole("textbox", { name: "Filter folders" }), "missing");
 
   // Assert
@@ -482,17 +479,10 @@ test("the phone folder picker explains when its search matches nothing", async (
 
 test("the phone folder picker closes after choosing a folder", async () => {
   // Arrange
-  stubViewportWidth(390);
-  serveMeetings(() => page([FIRST]));
-  const { user } = renderMeetings();
-  await user.click(
-    await screen.findByRole("button", {
-      name: "Change folder (current: All meetings, 3 meetings)",
-    }),
-  );
-  await screen.findByRole("dialog", { name: "Choose a folder" });
+  const { user, open } = renderPhoneFolderTrigger();
 
   // Act
+  await open();
   await user.click(await screen.findByRole("button", { name: /Planning 2 meetings/ }));
 
   // Assert
