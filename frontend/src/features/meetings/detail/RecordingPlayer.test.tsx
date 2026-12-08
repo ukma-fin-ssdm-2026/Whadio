@@ -71,6 +71,94 @@ test("an available recording plays from its link", async () => {
   await waitFor(() => expect(player()).toBe(LINK));
 });
 
+test("a seek requested before metadata loads is applied when it becomes available", async () => {
+  // Arrange
+  serveLink();
+  const onSeekApplied = vi.fn();
+  renderWithProviders(
+    <RecordingPlayer
+      meeting={availableMeeting}
+      seekRequest={{ meetingId: availableMeeting.id, seconds: 65 }}
+      onSeekApplied={onSeekApplied}
+    />,
+  );
+  const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  const play = vi.fn().mockResolvedValue(undefined);
+  const scrollIntoView = vi.fn();
+  video.play = play;
+  video.scrollIntoView = scrollIntoView;
+
+  // Act
+  fireEvent.loadedMetadata(video);
+
+  // Assert
+  expect(video.currentTime).toBe(65);
+  expect(play).toHaveBeenCalledOnce();
+  expect(onSeekApplied).toHaveBeenCalledOnce();
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+});
+
+test("a seek with loaded metadata moves, reveals and plays the player", async () => {
+  // Arrange
+  serveLink();
+  const { rerender } = renderWithProviders(<RecordingPlayer meeting={availableMeeting} />);
+  const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  Object.defineProperty(video, "readyState", { configurable: true, value: 1 });
+  const play = vi.fn().mockResolvedValue(undefined);
+  const scrollIntoView = vi.fn();
+  const onSeekApplied = vi.fn();
+  video.play = play;
+  video.scrollIntoView = scrollIntoView;
+
+  // Act
+  rerender(
+    <RecordingPlayer
+      meeting={availableMeeting}
+      seekRequest={{ meetingId: availableMeeting.id, seconds: 65 }}
+      onSeekApplied={onSeekApplied}
+    />,
+  );
+
+  // Assert
+  expect(video.currentTime).toBe(65);
+  expect(play).toHaveBeenCalledOnce();
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
+  expect(onSeekApplied).toHaveBeenCalledOnce();
+});
+
+test("a seek for a different meeting is ignored", async () => {
+  // Arrange
+  serveLink();
+  const differentMeeting = mapMeeting(
+    meetingRead({ id: "another-meeting", recording_available: true }),
+  );
+  const play = vi.fn().mockResolvedValue(undefined);
+  const { rerender } = renderWithProviders(
+    <RecordingPlayer key={availableMeeting.id} meeting={availableMeeting} seekRequest={null} />,
+  );
+  const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  Object.defineProperty(video, "readyState", { configurable: true, value: 1 });
+  video.play = play;
+
+  // Act
+  rerender(
+    <RecordingPlayer
+      key={differentMeeting.id}
+      meeting={differentMeeting}
+      seekRequest={{ meetingId: availableMeeting.id, seconds: 65 }}
+    />,
+  );
+
+  // Assert
+  const nextVideo = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  const nextPlay = vi.fn().mockResolvedValue(undefined);
+  expect(nextVideo).not.toBe(video);
+  nextVideo.play = nextPlay;
+  fireEvent.loadedMetadata(nextVideo);
+  expect(nextVideo.currentTime).toBe(0);
+  expect(nextPlay).not.toHaveBeenCalled();
+});
+
 test("an unavailable recording requests no link", async () => {
   // Arrange
   const traffic = serveLink();
