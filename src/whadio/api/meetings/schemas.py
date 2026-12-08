@@ -102,6 +102,9 @@ class MeetingSummary(Output):
     access_mode: AccessMode = Field(
         description="`restricted` meetings are visible only to the selected members"
     )
+    has_unnamed_speakers: bool = Field(
+        description="Whether the current transcript revision still has placeholder speaker labels"
+    )
 
 
 class MeetingRead(MeetingSummary):

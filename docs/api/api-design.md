@@ -155,6 +155,7 @@ sub-resource, such as `…/cancel`, `…/complete` or `…/approve`.
   - `recording_status` (enum): `complete` | `partial`
   - `source_type` (enum): `extension` | `upload`
   - `access_mode` (enum): `workspace` | `restricted`
+  - `has_unnamed_speakers` (bool): whether the current transcript revision has placeholder speaker labels
   - `failure_reason` (string or null): never contains meeting content
   - `recording_delete_after` (datetime): the retention deadline
 - **Relations:** in one folder; has a recording, a transcript, notes, an access setting and
@@ -1392,6 +1393,8 @@ checker and with scripted requests against every implemented operation. The auth
 and edited the content, and the document is reviewed through a pull request before merging.
 
 These PR #63 review revisions were assisted by OpenAI Codex. Everything was reviewed by me.
+
+The #358 meeting summary change was assisted by OpenAI Codex and reviewed by the author.
 
 The notes regeneration (#291) was implemented with Claude Code and reviewed by the author.
 

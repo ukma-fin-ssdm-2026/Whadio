@@ -5425,6 +5425,11 @@ components:
         access_mode:
           $ref: '#/components/schemas/AccessMode'
           description: '`restricted` meetings are visible only to the selected members'
+        has_unnamed_speakers:
+          type: boolean
+          title: Has Unnamed Speakers
+          description: Whether the current transcript revision still has placeholder
+            speaker labels
         created_by_user_id:
           type: string
           format: uuid
@@ -5480,6 +5485,7 @@ components:
       - source_type
       - duration_seconds
       - access_mode
+      - has_unnamed_speakers
       - created_by_user_id
       - created_at
       - failure_reason
@@ -5550,6 +5556,11 @@ components:
         access_mode:
           $ref: '#/components/schemas/AccessMode'
           description: '`restricted` meetings are visible only to the selected members'
+        has_unnamed_speakers:
+          type: boolean
+          title: Has Unnamed Speakers
+          description: Whether the current transcript revision still has placeholder
+            speaker labels
       type: object
       required:
       - id
@@ -5564,6 +5575,7 @@ components:
       - source_type
       - duration_seconds
       - access_mode
+      - has_unnamed_speakers
       title: MeetingSummary
     MeetingUpdate:
       properties:

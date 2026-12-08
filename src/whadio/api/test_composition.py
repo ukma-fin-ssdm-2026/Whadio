@@ -965,6 +965,54 @@ async def client_fixture(
         yield client
 
 
+def test_http_meeting_list_reports_unnamed_speakers(database_settings: DatabaseSettings) -> None:
+    # Arrange
+    async def scenario() -> None:
+        async with unit_fixture(database_settings) as unit:
+            await unit.meetings.edit_transcript(
+                unit.member,
+                unit.meeting,
+                TranscriptEdit(
+                    base_revision_id=unit.revision,
+                    text_changes={},
+                    speaker_changes={unit.speaker: "Speaker 1"},
+                ),
+                datetime.now(UTC),
+            )
+            async with client_fixture(unit, unit.member) as client:
+                # Act
+                response = await client.get(f"/api/v1/workspaces/{unit.workspace}/meetings")
+
+                # Assert
+                assert response.json()["items"][0]["has_unnamed_speakers"] is True
+
+    asyncio.run(scenario(), loop_factory=asyncio.SelectorEventLoop)
+
+
+def test_http_meeting_detail_reports_unnamed_speakers(database_settings: DatabaseSettings) -> None:
+    # Arrange
+    async def scenario() -> None:
+        async with unit_fixture(database_settings) as unit:
+            await unit.meetings.edit_transcript(
+                unit.member,
+                unit.meeting,
+                TranscriptEdit(
+                    base_revision_id=unit.revision,
+                    text_changes={},
+                    speaker_changes={unit.speaker: "Speaker 1"},
+                ),
+                datetime.now(UTC),
+            )
+            async with client_fixture(unit, unit.member) as client:
+                # Act
+                response = await client.get(f"/api/v1/meetings/{unit.meeting}")
+
+                # Assert
+                assert response.json()["has_unnamed_speakers"] is True
+
+    asyncio.run(scenario(), loop_factory=asyncio.SelectorEventLoop)
+
+
 @pytest.mark.parametrize(
     "suffix",
     [

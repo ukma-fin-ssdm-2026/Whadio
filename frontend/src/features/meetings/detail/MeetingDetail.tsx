@@ -96,6 +96,9 @@ export function MeetingDetail({
         actions={
           <>
             {meeting.isEdited && <Chip label="Edited" size="small" variant="outlined" />}
+            {meeting.hasUnnamedSpeakers && (
+              <Chip label="Unnamed speakers" size="small" variant="outlined" />
+            )}
             <Fragment key={`${meeting.id}-${tab}-${transcript?.revision.id}`}>
               {renderExport({ transcript, notes })}
             </Fragment>

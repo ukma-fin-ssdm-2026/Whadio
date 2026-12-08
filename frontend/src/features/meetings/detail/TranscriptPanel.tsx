@@ -9,7 +9,7 @@ import { matchingSegments, NO_MATCH } from "./segments";
 import { TranscriptEditor } from "./TranscriptEditor";
 
 interface TranscriptPanelProps {
-  meeting: Pick<Meeting, "id" | "state" | "recordingAvailable">;
+  meeting: Pick<Meeting, "id" | "state" | "workspaceId" | "recordingAvailable">;
   transcript: TranscriptRead | null;
   missing: boolean;
   loading: boolean;

@@ -127,6 +127,14 @@ test("processed library row shows no progress indicator", () => {
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
+test("a meeting with placeholder speakers is marked in the library", () => {
+  // Act
+  renderLibrary(meeting({ has_unnamed_speakers: true }));
+
+  // Assert
+  expect(screen.getByText("Unnamed speakers")).toBeInTheDocument();
+});
+
 test("failed library row is marked with an error chip", () => {
   // Arrange
   const { container } = renderLibrary(meeting({ processing_state: "failed" }));

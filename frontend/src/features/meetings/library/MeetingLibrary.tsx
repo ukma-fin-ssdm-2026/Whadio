@@ -1,7 +1,9 @@
 import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import {
   Alert,
+  Box,
   Button,
+  Chip,
   CircularProgress,
   FormControl,
   InputLabel,
@@ -198,7 +200,25 @@ export function MeetingLibrary({
                 sx={{ gap: 2, py: 1.5 }}
               >
                 <ListItemText
-                  primary={meeting.title}
+                  primary={
+                    <Stack component="span" direction="row" sx={{ alignItems: "center", gap: 1 }}>
+                      <Box
+                        component="span"
+                        sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      >
+                        {meeting.title}
+                      </Box>
+                      {meeting.hasUnnamedSpeakers && (
+                        <Chip
+                          component="span"
+                          label="Unnamed speakers"
+                          size="small"
+                          variant="outlined"
+                          sx={{ flexShrink: 0 }}
+                        />
+                      )}
+                    </Stack>
+                  }
                   secondary={meetingSummary(meeting, folderName)}
                   slotProps={{ primary: { noWrap: true, variant: "subtitle1" } }}
                 />

@@ -12,7 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..access_policy.contracts import MeetingScope
 from ..shared.errors import Failure, UseCaseError
 from ..shared.pagination import ListWindow
-from .contracts import ContextReference, MeetingFilter, NoteVersion, TranscriptVersion
+from .contracts import (
+    UNNAMED_SPEAKER_PREFIX,
+    ContextReference,
+    MeetingFilter,
+    NoteVersion,
+    TranscriptVersion,
+)
 from .enums import AccessMode, ProcessingState
 from .models import (
     Folder,
@@ -52,6 +58,8 @@ class IMeetingRepository(Protocol):
     async def remove(self, meeting_id: UUID, now: datetime) -> None: ...
 
     async def visible(self, filters: MeetingFilter, grants: Select[UUID]) -> list[Meeting]: ...
+
+    async def unnamed_speaker_meetings(self, meeting_ids: list[UUID]) -> set[UUID]: ...
 
     async def scope(self, meeting_id: UUID, *, lock: bool = False) -> MeetingScope: ...
 
@@ -213,6 +221,25 @@ class MeetingRepository:
                 statement.order_by(Meeting.recorded_at.desc(), Meeting.meeting_id.desc())
             )
         )
+
+    async def unnamed_speaker_meetings(self, meeting_ids: list[UUID]) -> set[UUID]:
+        if not meeting_ids:
+            return set()
+        found = await self._session.scalars(
+            select(Transcript.meeting_id)
+            .join(
+                TranscriptRevision,
+                (TranscriptRevision.transcript_id == Transcript.transcript_id)
+                & (TranscriptRevision.revision_id == Transcript.current_revision_id),
+            )
+            .join(Speaker, Speaker.revision_id == TranscriptRevision.revision_id)
+            .where(
+                Transcript.meeting_id.in_(meeting_ids),
+                Speaker.display_name.like(f"{UNNAMED_SPEAKER_PREFIX}%"),
+            )
+            .distinct()
+        )
+        return set(found)
 
     async def scope(self, meeting_id: UUID, *, lock: bool = False) -> MeetingScope:
         meeting = await self.get(meeting_id, lock=lock)

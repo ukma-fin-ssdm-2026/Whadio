@@ -19,7 +19,12 @@ const EDITED = transcriptRead({
 function renderPanel(changes: Partial<ComponentProps<typeof TranscriptPanel>> = {}) {
   return render(
     <TranscriptPanel
-      meeting={{ id: "meeting", state: "processed", recordingAvailable: false }}
+      meeting={{
+        id: "meeting",
+        state: "processed",
+        workspaceId: "workspace",
+        recordingAvailable: false,
+      }}
       transcript={EDITED}
       missing={false}
       loading={false}
@@ -59,7 +64,14 @@ test("the original of an edited transcript cannot be edited", () => {
 
 test("a transcript whose notes are still being written cannot be edited", () => {
   // Act
-  renderPanel({ meeting: { id: "meeting", state: "processing", recordingAvailable: false } });
+  renderPanel({
+    meeting: {
+      id: "meeting",
+      state: "processing",
+      workspaceId: "workspace",
+      recordingAvailable: false,
+    },
+  });
 
   // Assert
   expect(editButton()).not.toBeInTheDocument();
@@ -67,7 +79,14 @@ test("a transcript whose notes are still being written cannot be edited", () => 
 
 test("the transcript of a meeting whose notes failed can be edited", () => {
   // Act
-  renderPanel({ meeting: { id: "meeting", state: "failed", recordingAvailable: false } });
+  renderPanel({
+    meeting: {
+      id: "meeting",
+      state: "failed",
+      workspaceId: "workspace",
+      recordingAvailable: false,
+    },
+  });
 
   // Assert
   expect(editButton()).toBeInTheDocument();
@@ -93,7 +112,15 @@ test("a stored recording exposes a timestamp action", async () => {
   // Arrange
   const onSeek = vi.fn();
   const user = userEvent.setup();
-  renderPanel({ meeting: { id: "meeting", state: "processed", recordingAvailable: true }, onSeek });
+  renderPanel({
+    meeting: {
+      id: "meeting",
+      state: "processed",
+      workspaceId: "workspace",
+      recordingAvailable: true,
+    },
+    onSeek,
+  });
 
   // Act
   await user.click(screen.getByRole("button", { name: "Play from 01:05" }));
@@ -206,7 +233,12 @@ test.each([
   [
     "pending",
     {
-      meeting: { id: "meeting", state: "processing", recordingAvailable: false },
+      meeting: {
+        id: "meeting",
+        state: "processing",
+        workspaceId: "workspace",
+        recordingAvailable: false,
+      },
       transcript: null,
     },
   ],
