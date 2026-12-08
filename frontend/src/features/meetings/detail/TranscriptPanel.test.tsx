@@ -95,6 +95,14 @@ test("segments show their speaker and start time", () => {
   expect(screen.getByText("Olena Bondar").parentElement).toHaveTextContent("01:05");
 });
 
+test("a transcript shows its segment count", () => {
+  // Act
+  renderPanel();
+
+  // Assert
+  expect(screen.getByText("2")).toBeInTheDocument();
+});
+
 test("a segment without a speaker is labelled unknown", () => {
   // Act
   renderPanel();
@@ -175,12 +183,18 @@ test("a meeting without a transcript says so", () => {
   expect(screen.getByText("Transcript is not available yet.")).toBeInTheDocument();
 });
 
-test("no transcript yet says so", () => {
+test.each([
+  ["pending", { meeting: { id: "meeting", state: "processing" }, transcript: null }],
+  ["missing", { transcript: null, missing: true }],
+  ["loading", { transcript: null, loading: true }],
+  ["failed", { transcript: null, failed: true }],
+] as const)("a %s transcript hides search and the zero count", (_state, changes) => {
   // Act
-  renderPanel({ transcript: null });
+  renderPanel(changes);
 
   // Assert
-  expect(screen.getByText("Transcript is not available yet.")).toBeInTheDocument();
+  expect(screen.queryByPlaceholderText("Search transcript")).not.toBeInTheDocument();
+  expect(screen.queryByText("0")).not.toBeInTheDocument();
 });
 
 test("a transcript that will never come says so", () => {

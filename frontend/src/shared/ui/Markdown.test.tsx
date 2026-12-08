@@ -136,7 +136,7 @@ describe("structure", () => {
     const { container } = renderNotes("Domovylys");
 
     // Assert
-    expect(container.firstElementChild).toHaveStyle({ lineHeight: "1.75" });
+    expect(container.firstElementChild).toHaveStyle({ lineHeight: "28px" });
   });
 
   test("emphasis renders", () => {

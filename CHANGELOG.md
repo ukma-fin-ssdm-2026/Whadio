@@ -4,6 +4,31 @@ All notable changes to Whadio are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-12-08
+
+### Added
+
+- Rate-limit link and invitation requests per address in nginx ([#471](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/471))
+- Add manual theme switching ([#462](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/462))
+
+### Fixed
+
+- Hide transcript controls while pending ([#466](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/466))
+
+## [0.27.0] - 2026-12-08
+
+### Added
+
+- Show context meetings for notes ([#442](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/442))
+
+## [0.26.1] - 2026-12-08
+
+### Fixed
+
+- Refuse paths and versions outside the repository when packaging the extension ([#458](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/458))
+- Trim closing punctuation in linear time ([#460](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/460))
+- Reject with an Error when IndexedDB gives none ([#461](https://github.com/ukma-fin-ssdm-2026/Whadio/pull/461))
+
 ## [0.26.0] - 2026-12-07
 
 ### Added

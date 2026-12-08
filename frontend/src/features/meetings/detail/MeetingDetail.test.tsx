@@ -1,4 +1,11 @@
 import type { QueryClient } from "@tanstack/react-query";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ComponentProps, StrictMode } from "react";
 import { expect, test, vi } from "vitest";
@@ -97,6 +104,20 @@ function detail(changes: Partial<ComponentProps<typeof MeetingDetail>> = {}) {
 
 function renderDetail(changes: Partial<ComponentProps<typeof MeetingDetail>> = {}) {
   return renderWithProviders(detail(changes), createTestQueryClient());
+}
+
+function renderDetailWithRouter(changes: Partial<ComponentProps<typeof MeetingDetail>> = {}) {
+  const rootRoute = createRootRoute();
+  const anyPath = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "$",
+    component: () => detail(changes),
+  });
+  const router = createRouter({
+    routeTree: rootRoute.addChildren([anyPath]),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return renderWithProviders(<RouterProvider router={router} />, createTestQueryClient());
 }
 
 async function openTranscriptDownloads() {
@@ -268,6 +289,60 @@ test("a processed meeting loads its notes", async () => {
 
   // Assert
   expect(await screen.findByText("Saved notes")).toBeInTheDocument();
+});
+
+test("notes show linked context chips and mark deleted meetings", async () => {
+  // Arrange
+  serveContent([
+    noteRead({
+      context_meetings: [
+        { meeting_id: "context-one", name: "Planning" },
+        { meeting_id: "context-two", name: "Research" },
+        { meeting_id: null, name: "Removed meeting" },
+      ],
+    }),
+  ]);
+
+  // Act
+  renderDetailWithRouter();
+
+  // Assert
+  expect(await screen.findByRole("link", { name: "Planning" })).toHaveAttribute(
+    "href",
+    "/meetings/context-one",
+  );
+  expect(screen.getByRole("link", { name: "Research" })).toHaveAttribute(
+    "href",
+    "/meetings/context-two",
+  );
+  expect(screen.getByText("Removed meeting · deleted").closest("a")).toBeNull();
+  expect(screen.getByText("Also based on 3 other meetings")).toBeInTheDocument();
+});
+
+test("notes explain when no context meetings were used", async () => {
+  // Arrange
+  serveContent([noteRead({ context_meetings: [] })]);
+
+  // Act
+  renderDetail();
+
+  // Assert
+  expect(await screen.findByText("Based on this meeting only.")).toBeInTheDocument();
+});
+
+test("notes use singular wording for one context meeting", async () => {
+  // Arrange
+  serveContent([
+    noteRead({
+      context_meetings: [{ meeting_id: "context-one", name: "Planning" }],
+    }),
+  ]);
+
+  // Act
+  renderDetailWithRouter();
+
+  // Assert
+  expect(await screen.findByText("Also based on 1 other meeting")).toBeInTheDocument();
 });
 
 test("notes render as Markdown, without their markup characters", async () => {
@@ -545,12 +620,18 @@ test("a refusal as already running stays on screen once the meeting shows its ru
   expect(screen.getByRole("alert")).toHaveTextContent("Notes are already being written");
 });
 
-const CURRENT_NOTES = noteRead();
+const CURRENT_NOTES = noteRead({
+  context_meetings: [
+    { meeting_id: null, name: "Weekly sync" },
+    { meeting_id: null, name: "Weekly sync" },
+  ],
+});
 const EARLIER_NOTES = noteRead({
   id: "earlier",
   preset: "detailed",
   content: "Notes of the first run",
   is_current: false,
+  context_meetings: [{ meeting_id: "earlier-context", name: "Earlier context" }],
 });
 const OLDEST_NOTES = noteRead({ id: "oldest", preset: "interview", is_current: false });
 
@@ -586,7 +667,8 @@ async function loadSecondVersionsPage() {
 
 async function showEarlierNotes() {
   serveNoteVersions();
-  const view = await openNoteVersions();
+  const view = renderDetailWithRouter();
+  await view.user.click(await screen.findByRole("button", { name: "Notes versions" }));
   await view.user.click(await screen.findByRole("menuitem", { name: /^Detailed · / }));
   return view;
 }
@@ -677,12 +759,17 @@ test("a failed version list shows the server's message", async () => {
   );
 });
 
-test("choosing an earlier version shows its notes", async () => {
+test("choosing an earlier version shows only that version's context", async () => {
   // Act
   await showEarlierNotes();
 
   // Assert
   expect(await screen.findByText("Notes of the first run")).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Earlier context" })).toHaveAttribute(
+    "href",
+    "/meetings/earlier-context",
+  );
+  expect(screen.queryByText("Weekly sync · deleted")).not.toBeInTheDocument();
 });
 
 test("an earlier version is one action away from the current notes", async () => {
@@ -837,6 +924,15 @@ test("a processing meeting with no transcript yet shows no alert", async () => {
 
   // Assert
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a processing meeting with no transcript yet hides search and the zero count", async () => {
+  // Act
+  await watchUntranscribedMeeting();
+
+  // Assert
+  expect(screen.queryByPlaceholderText("Search transcript")).not.toBeInTheDocument();
+  expect(screen.queryByText("0")).not.toBeInTheDocument();
 });
 
 test("leaving processing never claims there is no transcript while it is asked for", async () => {

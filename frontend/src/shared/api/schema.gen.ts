@@ -3224,6 +3224,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description RATE_LIMITED: too many registration and reset requests from this address; see `Retry-After` */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description INTEGRATION_UNAVAILABLE: email delivery or the database is unconfigured */
             503: {
                 headers: {
@@ -3331,6 +3340,15 @@ export interface operations {
             };
             /** @description `VALIDATION_ERROR`: a parameter or field is invalid; `details` names each */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description RATE_LIMITED: too many registration and reset requests from this address; see `Retry-After` */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3802,7 +3820,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description `INVITATION_LIMIT` or `INVITATION_COOLDOWN`; see `Retry-After` */
+            /** @description `INVITATION_LIMIT`, `INVITATION_COOLDOWN`, or `RATE_LIMITED` for too many invitations from this address; see `Retry-After` */
             429: {
                 headers: {
                     [name: string]: unknown;
