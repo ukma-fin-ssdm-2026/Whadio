@@ -46,6 +46,10 @@ class IConsumer(Protocol):
         ...
 
 
+class ConsumeError(Exception):
+    pass
+
+
 class ConsumeGate:
     def __init__(
         self,
@@ -58,14 +62,30 @@ class ConsumeGate:
         self._conditions: Sequence[IConsumeCondition] = conditions
         self._deadline: timedelta = deadline
         self._announced: bool | None = None
+        self._change: asyncio.Task[None] | None = None
         # A job that fails validation settles the gate between two of its checks.
         self._lock: asyncio.Lock = asyncio.Lock()
 
+    @property
+    def conditional(self) -> bool:
+        return bool(self._conditions)
+
+    async def start_now(self) -> None:
+        await self._consumer.start()
+        self._announce()
+
     async def settle(self) -> None:
         async with self._lock:
-            await self._settle()
+            change = None if self._changing() else await self._decide()
+        if change is not None:
+            # Waited for, never cancelled: aiormq closes the channel of a cancelled call, and
+            # closing the job channel would return every running job to the queue. A silent
+            # link fails the call once the connection's heartbeat finds the link dead.
+            await asyncio.wait({change}, timeout=self._deadline.total_seconds())
+            self._changing()
+        self._announce()
 
-    async def _settle(self) -> None:
+    async def _decide(self) -> asyncio.Task[None] | None:
         consumer = self._consumer
         # RabbitMQ counts a cancelled consumer until the jobs it was given are settled, and its
         # prefetch limit is per consumer: a new one beside it would exceed the worker's concurrency.
@@ -73,25 +93,64 @@ class ConsumeGate:
         others = await _within(consumer.count(), self._deadline) - (0 if idle else 1)
         allowed = all([await condition.allows(others) for condition in self._conditions])
         if allowed and idle:
-            await _within(consumer.start(), self._deadline)
+            self._change = asyncio.create_task(self._start())
         elif not allowed and consumer.consuming:
-            await _within(consumer.stop(), self._deadline)
-        if consumer.consuming is not self._announced:
-            self._announced = consumer.consuming
-            logger.info(
-                "Consuming %s" if consumer.consuming else "Standing by on %s", consumer.queue
+            self._change = asyncio.create_task(self._stop())
+        return self._change
+
+    def _changing(self) -> bool:
+        """Whether a start or stop still runs; raises the error of a start that failed."""
+        change = self._change
+        if change is None:
+            return False
+        if not change.done():
+            return True
+        self._change = None
+        if not change.cancelled() and (error := change.exception()) is not None:
+            raise error
+        return False
+
+    async def _start(self) -> None:
+        try:
+            await self._consumer.start()
+        except Exception as error:
+            raise ConsumeError(f"Consuming {self._consumer.queue} failed") from error
+
+    async def _stop(self) -> None:
+        try:
+            await self._consumer.stop()
+        except _BROKER_ERRORS as error:
+            logger.warning(
+                "Cancelling the consumer of %s failed on %r", self._consumer.queue, error
             )
+
+    def _announce(self) -> None:
+        consuming = self._consumer.consuming
+        if consuming is not self._announced:
+            self._announced = consuming
+            logger.info("Consuming %s" if consuming else "Standing by on %s", self._consumer.queue)
 
 
 async def _within[T](call: Awaitable[T], deadline: timedelta) -> T:
-    # A call on a link that went silent never returns, and cancelling it may not end it either,
-    # as `stop_consuming` explains: it is left to end with the connection.
+    # Only for calls whose channel may be lost: past the deadline the call is cancelled, which
+    # makes aiormq close its channel, and abandoned, as the closing may never be answered.
     task = asyncio.ensure_future(call)
     done, _ = await asyncio.wait({task}, timeout=deadline.total_seconds())
     if task not in done:
         task.cancel()
         raise TimeoutError
     return task.result()
+
+
+async def open_gate(
+    gate: ConsumeGate, interval: timedelta, stop: asyncio.Event, fail: Callable[[], None]
+) -> asyncio.Task[None] | None:
+    """Consume at once when no condition applies, so a failed consume fails the start; otherwise
+    return the task that decides on every check."""
+    if gate.conditional:
+        return asyncio.create_task(keep_deciding(gate, interval, stop, fail))
+    await gate.start_now()
+    return None
 
 
 async def keep_deciding(

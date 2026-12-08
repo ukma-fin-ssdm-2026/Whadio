@@ -1,19 +1,27 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID, uuid4
 
-from aio_pika.abc import AbstractIncomingMessage, AbstractQueue, AbstractRobustChannel
+from aio_pika.abc import (
+    AbstractChannel,
+    AbstractIncomingMessage,
+    AbstractQueue,
+    AbstractRobustChannel,
+    AbstractRobustConnection,
+)
+from aio_pika.exceptions import CONNECTION_EXCEPTIONS
 from pydantic import ValidationError
 
 from ...contracts.common import JobMessage
 from ...contracts.queues import DEAD_LETTERS
 from ...contracts.results import JobStarted
 from ...shared.broker import BrokerSettings, MessagePublisher, connect, declare_queue
-from .gate import ConsumeGate, IConsumeCondition, Standby, keep_deciding
+from .gate import ConsumeGate, IConsumeCondition, Standby, open_gate
 from .instance import ContractCheck
 from .jobs import IJobRunner, IResultMessage, WorkerSpec
 
@@ -69,18 +77,22 @@ class ConsumerOptions:
     contracts: ContractCheck | None = None
 
 
-class _JobConsumer:
+class JobConsumer:
     def __init__(
         self,
         jobs: AbstractQueue,
         on_message: Callable[[AbstractIncomingMessage], Awaitable[None]],
         options: ConsumerOptions,
         in_flight: set[asyncio.Task[None]],
+        connection: AbstractRobustConnection,
     ) -> None:
         self._jobs: AbstractQueue = jobs
         self._on_message: Callable[[AbstractIncomingMessage], Awaitable[None]] = on_message
         self._options: ConsumerOptions = options
         self._in_flight: set[asyncio.Task[None]] = in_flight
+        self._connection: AbstractRobustConnection = connection
+        self._probe: AbstractChannel | None = None
+        self._closing: set[asyncio.Task[None]] = set()
         self.tag: str | None = None
 
     @property
@@ -96,9 +108,21 @@ class _JobConsumer:
         return bool(self._in_flight)
 
     async def count(self) -> int:
-        # A passive declare_queue on a robust channel returns the cached queue without asking the
-        # broker; declaring again with the same arguments returns the live count.
-        declared = await self._jobs.declare()
+        # On a channel of its own: a count past its deadline is cancelled, and aiormq then closes
+        # the channel, which must not be the one the running jobs arrived on. A passive
+        # declare_queue on an aio-pika channel would return its cached queue without asking.
+        if self._probe is None:
+            self._probe = await self._connection.channel()
+        probe = self._probe
+        try:
+            underlay = await probe.get_underlay_channel()
+            declared = await underlay.queue_declare(self.queue, passive=True)
+        except BaseException:
+            self._probe = None
+            closing = asyncio.create_task(_close_quietly(probe))
+            self._closing.add(closing)
+            closing.add_done_callback(self._closing.discard)
+            raise
         return declared.consumer_count or 0
 
     async def start(self) -> None:
@@ -118,6 +142,11 @@ class _JobConsumer:
         tag, self.tag = self.tag, None
         if tag is not None:
             await self._jobs.cancel(tag)
+
+
+async def _close_quietly(channel: AbstractChannel) -> None:
+    with suppress(*CONNECTION_EXCEPTIONS):
+        await channel.close()
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,7 +287,7 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
             fail()
 
         await _watch_consumer_cancel(channel, on_consumer_cancelled)
-        consumer = _JobConsumer(jobs, on_message, options, in_flight)
+        consumer = JobConsumer(jobs, on_message, options, in_flight, connection)
         gate = _gate(consumer, options, broker.timeout)
         policy = SupervisorPolicy(
             job_publisher=options.job_publisher, recheck=_recheck(gate, options.contracts)
@@ -268,13 +297,9 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
         cancelling: asyncio.Task[None] | None = None
         try:
             await runner.start()
-            deciding = asyncio.create_task(keep_deciding(gate, options.check_interval, stop, fail))
+            deciding = await open_gate(gate, options.check_interval, stop, fail)
             await stop.wait()
-            # A decision that RabbitMQ leaves unanswered is left to end with the connection, as
-            # `stop_consuming` explains.
-            done, _ = await asyncio.wait({deciding}, timeout=broker.timeout.total_seconds())
-            if deciding not in done:
-                deciding.cancel()
+            await _stop_deciding(deciding, broker.timeout)
             if consumer.tag is not None:
                 cancelling = await stop_consuming(jobs, consumer.tag, broker.timeout)
             await _finish(in_flight, options.shutdown_grace)
@@ -287,7 +312,7 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
         raise WorkerFailedError(f"{spec.name} stopped after a failure; the log has its cause")
 
 
-def _gate(consumer: _JobConsumer, options: ConsumerOptions, deadline: timedelta) -> ConsumeGate:
+def _gate(consumer: JobConsumer, options: ConsumerOptions, deadline: timedelta) -> ConsumeGate:
     conditions: list[IConsumeCondition] = [Standby()] if options.standby else []
     if options.contracts is not None:
         conditions.append(options.contracts)
@@ -306,6 +331,16 @@ def _recheck(
         return contracts.matches
 
     return recheck
+
+
+async def _stop_deciding(deciding: asyncio.Task[None] | None, deadline: timedelta) -> None:
+    if deciding is None:
+        return
+    # A decision that RabbitMQ leaves unanswered is left to end with the connection, as
+    # `stop_consuming` explains.
+    done, _ = await asyncio.wait({deciding}, timeout=deadline.total_seconds())
+    if deciding not in done:
+        deciding.cancel()
 
 
 async def _watch_consumer_cancel(
