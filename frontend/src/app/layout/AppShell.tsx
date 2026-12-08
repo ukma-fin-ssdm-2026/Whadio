@@ -1,5 +1,3 @@
-import DarkModeOutlinedIcon from "@mui/icons-material/DarkModeOutlined";
-import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import {
   AppBar,
@@ -11,7 +9,7 @@ import {
   Typography,
   useMediaQuery,
 } from "@mui/material";
-import { useColorScheme, useTheme } from "@mui/material/styles";
+import { useTheme } from "@mui/material/styles";
 import { type ReactNode, useState } from "react";
 
 const DRAWER_WIDTH = 260;
@@ -41,9 +39,9 @@ export function AppShell({ renderSidebar, children }: AppShellProps) {
         {renderSidebar(closeDrawer)}
       </Drawer>
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-        <AppBar position="static" color="inherit" elevation={0}>
-          <Toolbar sx={{ gap: 1, borderBottom: 1, borderColor: "divider" }}>
-            {!desktop && (
+        {!desktop && (
+          <AppBar position="static" color="inherit" elevation={0}>
+            <Toolbar sx={{ gap: 1, borderBottom: 1, borderColor: "divider" }}>
               <IconButton
                 edge="start"
                 aria-label="Open navigation"
@@ -51,35 +49,16 @@ export function AppShell({ renderSidebar, children }: AppShellProps) {
               >
                 <MenuRoundedIcon />
               </IconButton>
-            )}
-            {!desktop && (
               <Typography variant="h4" component="p">
                 Whadio
               </Typography>
-            )}
-            <Box sx={{ flexGrow: 1 }} />
-            <ThemeToggle />
-          </Toolbar>
-        </AppBar>
+            </Toolbar>
+          </AppBar>
+        )}
         <Container component="main" maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
           {children}
         </Container>
       </Box>
     </Box>
-  );
-}
-
-function ThemeToggle() {
-  const { mode, systemMode, setMode } = useColorScheme();
-  const isDark = mode === "dark" || (mode === "system" && systemMode === "dark");
-
-  return (
-    <IconButton
-      aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
-      onClick={() => setMode(isDark ? "light" : "dark")}
-      title={isDark ? "Switch to light theme" : "Switch to dark theme"}
-    >
-      {isDark ? <LightModeOutlinedIcon /> : <DarkModeOutlinedIcon />}
-    </IconButton>
   );
 }

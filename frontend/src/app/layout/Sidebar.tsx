@@ -16,6 +16,7 @@ import {
 import type { ReactNode } from "react";
 import type { Schemas } from "@/shared/api/types";
 import { ListItemLink } from "../navigation/links";
+import { ThemeToggle } from "./ThemeToggle";
 
 const CURRENT = { selected: true };
 // `exact` alone also demands an identical search, so a filter in the URL would unmark the page.
@@ -98,6 +99,7 @@ export function Sidebar({ user, workspaces, signOutAction, onNavigate }: Sidebar
           secondary={user?.email}
           slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
         />
+        <ThemeToggle />
         {signOutAction}
       </Stack>
     </Stack>

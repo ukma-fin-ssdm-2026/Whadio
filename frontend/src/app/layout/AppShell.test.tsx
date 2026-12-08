@@ -5,16 +5,20 @@ import { afterEach, expect, test, vi } from "vitest";
 import { stubViewportWidth } from "../testing";
 import { theme } from "../theme";
 import { AppShell } from "./AppShell";
+import { ThemeToggle } from "./ThemeToggle";
 
 function renderShell(width: number) {
   stubViewportWidth(width);
   render(
-    <ThemeProvider theme={theme} defaultMode="light">
+    <ThemeProvider theme={theme} defaultMode="system">
       <AppShell
         renderSidebar={(onNavigate) => (
-          <button type="button" onClick={onNavigate}>
-            Meetings
-          </button>
+          <>
+            <ThemeToggle />
+            <button type="button" onClick={onNavigate}>
+              Meetings
+            </button>
+          </>
         )}
       >
         Page content
@@ -30,6 +34,7 @@ async function openDrawer() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  localStorage.clear();
 });
 
 test("small viewport hides the navigation until the menu button is pressed", () => {
@@ -94,13 +99,34 @@ test("renders the page inside the main landmark", () => {
   expect(screen.getByRole("main")).toHaveTextContent("Page content");
 });
 
-test("switches to dark mode when the theme control is pressed", async () => {
+test("offers the light theme when the system theme is dark", async () => {
+  // Arrange
+  renderShell(1440);
+
+  // Assert
+  expect(await screen.findByRole("button", { name: "Switch to light theme" })).toBeVisible();
+});
+
+test("switches from the system theme to light and then dark", async () => {
   // Arrange
   renderShell(1440);
 
   // Act
-  await userEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Switch to light theme" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Switch to dark theme" }));
 
   // Assert
-  expect(await screen.findByRole("button", { name: "Switch to light theme" })).toBeVisible();
+  expect(await screen.findByRole("button", { name: "Use system theme" })).toBeVisible();
+});
+
+test("returns to the system theme from dark mode", async () => {
+  // Arrange
+  localStorage.setItem("mui-mode", "dark");
+  renderShell(1440);
+
+  // Act
+  await userEvent.click(await screen.findByRole("button", { name: "Use system theme" }));
+
+  // Assert
+  expect(localStorage.getItem("mui-mode")).toBe("system");
 });
