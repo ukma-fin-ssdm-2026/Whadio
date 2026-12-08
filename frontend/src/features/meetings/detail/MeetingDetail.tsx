@@ -1,6 +1,6 @@
 import { Box, Chip, Stack, Tab, Tabs } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
-import { Fragment, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useState } from "react";
 import type { NoteRead, TranscriptRead } from "@/shared/api/types";
 import { formatDate } from "@/shared/lib/format";
 import { ErrorBanner } from "@/shared/ui/ErrorBanner";
@@ -14,7 +14,7 @@ import {
 import { isInProgress, type Meeting, type MeetingTab } from "../model";
 import type { Correction } from "./corrections";
 import { NotesPanel } from "./NotesPanel";
-import { RecordingPlayer } from "./RecordingPlayer";
+import { RecordingPlayer, type RecordingSeekRequest } from "./RecordingPlayer";
 import type { PresetFieldProps } from "./RegenerateNotesDialog";
 import { TranscriptPanel } from "./TranscriptPanel";
 
@@ -57,8 +57,7 @@ export function MeetingDetail({
   onTranscriptCorrected,
 }: MeetingDetailProps) {
   const id = useId();
-  const [seekRequest, setSeekRequest] = useState<{ id: number; seconds: number } | null>(null);
-  const seekId = useRef(0);
+  const [seekRequest, setSeekRequest] = useState<RecordingSeekRequest | null>(null);
   const notesResult = useQuery(meetingQueries.notes(meeting));
   const transcriptResult = useQuery(meetingQueries.transcript(meeting, revisionId));
   const { data: transcriptAnswer, refetch: refetchTranscript } = transcriptResult;
@@ -68,8 +67,7 @@ export function MeetingDetail({
   const meetingEnded = !isInProgress(meeting.state);
 
   const seekFromTranscript = (seconds: number) => {
-    seekId.current += 1;
-    setSeekRequest({ id: seekId.current, seconds });
+    setSeekRequest({ meetingId: meeting.id, seconds });
     onTab("recording");
   };
 
@@ -154,7 +152,14 @@ export function MeetingDetail({
             }}
           >
             {tab === "recording" && (
-              <RecordingPlayer key={meeting.id} meeting={meeting} seekRequest={seekRequest} />
+              <RecordingPlayer
+                key={meeting.id}
+                meeting={meeting}
+                seekRequest={seekRequest?.meetingId === meeting.id ? seekRequest : null}
+                onSeekApplied={(request) =>
+                  setSeekRequest((current) => (current === request ? null : current))
+                }
+              />
             )}
             <TranscriptPanel
               meeting={meeting}

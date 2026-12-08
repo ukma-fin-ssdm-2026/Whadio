@@ -47,8 +47,8 @@ function serveContent(notes: NoteRead[] = [noteRead()]) {
   return requests;
 }
 
-function serveSpokenTranscript(changes: Partial<Schemas["TranscriptRead"]> = {}) {
-  const segment = { id: "one", speaker_id: null, start_seconds: 0, end_seconds: 5 };
+function serveSpokenTranscript(startSeconds = 0, changes: Partial<Schemas["TranscriptRead"]> = {}) {
+  const segment = { id: "one", speaker_id: null, start_seconds: startSeconds, end_seconds: 70 };
   server.use(
     http.get("/api/v1/meetings/{meeting_id}/transcript", ({ response }) =>
       response(200).json(
@@ -164,7 +164,7 @@ test("tab panel is labelled by the selected tab", () => {
 test("selecting a transcript timestamp opens the recording tab", async () => {
   // Arrange
   serveContent();
-  serveSpokenTranscript();
+  serveSpokenTranscript(65);
   const onTab = vi.fn();
   renderDetail({
     meeting: meeting({ recording_available: true }),
@@ -173,10 +173,41 @@ test("selecting a transcript timestamp opens the recording tab", async () => {
   });
 
   // Act
-  fireEvent.click(await screen.findByRole("button", { name: "Play from 00:00" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Play from 01:05" }));
 
   // Assert
   expect(onTab).toHaveBeenCalledWith("recording");
+});
+
+test("selecting a transcript timestamp seeks and plays in the recording tab", async () => {
+  // Arrange
+  serveContent();
+  serveSpokenTranscript(65);
+  server.use(
+    http.get("/api/v1/meetings/{meeting_id}/recording", ({ response }) =>
+      response(200).json({
+        url: "https://storage.example/recording",
+        expires_at: "2026-10-25T10:05:00Z",
+      }),
+    ),
+  );
+  const props = {
+    meeting: meeting({ recording_available: true }),
+    tab: "transcript" as const,
+  };
+  const view = renderDetail(props);
+
+  // Act
+  fireEvent.click(await screen.findByRole("button", { name: "Play from 01:05" }));
+  view.rerender(detail({ ...props, tab: "recording" }));
+  const video = await screen.findByLabelText<HTMLVideoElement>("Weekly sync recording");
+  const play = vi.fn().mockResolvedValue(undefined);
+  video.play = play;
+  fireEvent.loadedMetadata(video);
+
+  // Assert
+  await waitFor(() => expect(video.currentTime).toBe(65));
+  expect(play).toHaveBeenCalledOnce();
 });
 
 test.for([
@@ -1049,7 +1080,7 @@ async function correctWhileSomeoneElseSaves(
   serveContent();
   serveSpokenTranscript();
   const view = await correct({ revisionId: "revision", ...changes });
-  serveSpokenTranscript({
+  serveSpokenTranscript(0, {
     revision: { ...transcriptRead().revision, is_current: false },
     is_edited: true,
   });

@@ -21,28 +21,41 @@ const EMPTY_PLAYER_BACKGROUND = `
   linear-gradient(135deg, transparent 48%, rgb(var(--mui-palette-primary-darkChannel) / 45%)),
   var(--mui-palette-grey-900)`;
 
-interface RecordingPlayerProps {
-  meeting: Meeting;
-  seekRequest?: { id: number; seconds: number } | null;
+export interface RecordingSeekRequest {
+  meetingId: string;
+  seconds: number;
 }
 
-export function RecordingPlayer({ meeting, seekRequest = null }: RecordingPlayerProps) {
+interface RecordingPlayerProps {
+  meeting: Meeting;
+  seekRequest?: RecordingSeekRequest | null;
+  onSeekApplied?: (request: RecordingSeekRequest) => void;
+}
+
+export function RecordingPlayer({
+  meeting,
+  seekRequest = null,
+  onSeekApplied,
+}: RecordingPlayerProps) {
   const { data: link, error, refetch } = useQuery(meetingQueries.recording(meeting));
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const resumeAt = useRef<number | null>(null);
-  const pendingSeek = useRef<number | null>(null);
+  const pendingSeek = useRef<RecordingSeekRequest | null>(null);
   const [unplayableUrl, setUnplayableUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!seekRequest) return;
+    if (!seekRequest || seekRequest.meetingId !== meeting.id) return;
     const video = videoRef.current;
     if (video && video.readyState >= 1) {
       video.currentTime = seekRequest.seconds;
       pendingSeek.current = null;
+      video.scrollIntoView?.({ block: "nearest" });
+      void video.play().catch(() => {});
+      onSeekApplied?.(seekRequest);
     } else {
-      pendingSeek.current = seekRequest.seconds;
+      pendingSeek.current = seekRequest;
     }
-  }, [seekRequest]);
+  }, [meeting.id, onSeekApplied, seekRequest]);
 
   // Every renewal yields a new URL, so counting per URL would loop on a missing file.
   async function renewLink(video: HTMLVideoElement, failedUrl: string) {
@@ -57,10 +70,14 @@ export function RecordingPlayer({ meeting, seekRequest = null }: RecordingPlayer
   }
 
   function resume(video: HTMLVideoElement) {
-    if (pendingSeek.current !== null) {
-      video.currentTime = pendingSeek.current;
+    if (pendingSeek.current?.meetingId === meeting.id) {
+      video.currentTime = pendingSeek.current.seconds;
+      const appliedSeek = pendingSeek.current;
       pendingSeek.current = null;
       resumeAt.current = null;
+      video.scrollIntoView?.({ block: "nearest" });
+      void video.play().catch(() => {});
+      onSeekApplied?.(appliedSeek);
       return;
     }
     if (resumeAt.current === null) return;

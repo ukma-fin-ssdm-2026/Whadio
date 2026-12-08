@@ -102,6 +102,18 @@ test("a stored recording exposes a timestamp action", async () => {
   expect(onSeek).toHaveBeenCalledWith(65);
 });
 
+test("an unavailable recording does not expose a timestamp action", () => {
+  // Arrange
+  const onSeek = vi.fn();
+  renderPanel({ onSeek });
+
+  // Act
+
+  // Assert
+  expect(screen.queryByRole("button", { name: /Play from/ })).not.toBeInTheDocument();
+  expect(onSeek).not.toHaveBeenCalled();
+});
+
 test("a segment without a speaker is labelled unknown", () => {
   // Act
   renderPanel();
