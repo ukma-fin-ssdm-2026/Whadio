@@ -78,7 +78,7 @@ services:
         condition: service_healthy
     environment:
       <<: *primary
-      # aiormq reads the heartbeat from the URL: a dead tunnel is noticed within 30 seconds.
+      # aiormq reads the heartbeat from the URL: RabbitMQ drops a dead tunnel in about 35 s, aiormq in 48 s.
       WHADIO_BROKER__URL: amqp://whadio-asr:${RABBITMQ_ASR_PASSWORD:-}@rabbitmq:5672/whadio?heartbeat=15
       WHADIO_ASR__CONSUMER_PRIORITY: "10"
       HF_HUB_OFFLINE: "1"
