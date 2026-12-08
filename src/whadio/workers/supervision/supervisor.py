@@ -235,8 +235,8 @@ async def serve_jobs[J: JobMessage, R: IResultMessage](
     async with connection:
         channel = await connection.channel()
         await channel.set_qos(prefetch_count=options.concurrency)
-        for queue in (DEAD_LETTERS, spec.results):
-            await declare_queue(channel, queue.name, queue.arguments)
+        # Not the results queue: the web declares it, and declaring it would need read on it.
+        await declare_queue(channel, DEAD_LETTERS.name, DEAD_LETTERS.arguments)
         jobs = await declare_queue(channel, spec.queue.name, spec.queue.arguments)
         publisher = AmqpResultPublisher(
             MessagePublisher(channel, broker.user, timeout=broker.timeout), spec.results.name
