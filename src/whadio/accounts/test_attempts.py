@@ -119,3 +119,12 @@ def test_concurrent_attempts_cannot_all_pass_the_limit() -> None:
         passed += 1
     # Assert
     assert passed == 3
+
+
+def test_an_ipv4_mapped_address_is_counted_as_its_ipv4_address() -> None:
+    # Arrange
+    attempts = _attempts_after(3, "::ffff:203.0.113.7")
+    # Act
+    retry_after = attempts.retry_after("::ffff:198.51.100.2", NOW + timedelta(seconds=10))
+    # Assert
+    assert (retry_after, attempts.retry_after(ADDRESS, NOW + timedelta(seconds=10))) == (None, 890)

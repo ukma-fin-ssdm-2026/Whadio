@@ -131,11 +131,11 @@ class SignInService:
         self,
         sessions: ISessionRepository,
         passwords: IPasswordHasher,
-        attempts: FailedAttempts | None = None,
+        attempts: FailedAttempts,
     ) -> None:
         self._sessions: ISessionRepository = sessions
         self._passwords: IPasswordHasher = passwords
-        self._attempts: FailedAttempts | None = attempts
+        self._attempts: FailedAttempts = attempts
 
     async def sign_in(
         self,
@@ -144,10 +144,9 @@ class SignInService:
         kind: SessionKind,
         now: datetime,
         *,
-        address: str | None = None,
+        address: str,
     ) -> SignedIn:
-        if self._attempts is not None and address is not None:
-            self._attempts.attempt(address, now)
+        self._attempts.attempt(address, now)
         user = await self._sessions.by_email(email)
         # Argon2 takes tens of milliseconds of CPU, so it runs off the event loop.
         if user is None:
@@ -156,8 +155,7 @@ class SignInService:
             raise UseCaseError(Failure.INVALID_CREDENTIALS)
         if not await asyncio.to_thread(self._passwords.verify, user.password_hash, password):
             raise UseCaseError(Failure.INVALID_CREDENTIALS)
-        if self._attempts is not None and address is not None:
-            self._attempts.forgive(address, now)
+        self._attempts.forgive(address, now)
         await self._sessions.end_expired_sessions(user.user_id, now)
         token = secrets.token_urlsafe(32)
         expires_at = now + SESSION_LIFETIMES[kind]

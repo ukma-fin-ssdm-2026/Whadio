@@ -185,3 +185,27 @@ def test_sign_ins_past_the_failure_limit_answer_429_even_with_the_right_password
     status, code, retry_after = async_database.run(scenario)
     # Assert
     assert (status, code, retry_after) == (429, "RATE_LIMITED", True)
+
+
+def test_successful_sign_ins_do_not_count_toward_the_limit(async_database: AsyncDatabase) -> None:
+    # Arrange
+    settings = WebSettings.model_validate(
+        {"sign_in_attempt_limit": 2, "sign_in_attempt_window_seconds": 60}
+    )
+
+    async def scenario(session: AsyncSession) -> list[int]:
+        user = await AsyncDatabase.add_account(session, PASSWORD)
+        async with AsyncDatabase.api_client(session, web_settings=settings) as client:
+            # Act
+            return [
+                (
+                    await client.post(
+                        "/api/v1/sessions", json={"email": user.email, "password": PASSWORD}
+                    )
+                ).status_code
+                for _ in range(3)
+            ]
+
+    statuses = async_database.run(scenario)
+    # Assert
+    assert statuses == [201, 201, 201]

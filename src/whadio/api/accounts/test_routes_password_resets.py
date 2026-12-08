@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from conftest import AsyncDatabase
 
+from ...accounts.attempts import FailedAttempts
 from ...accounts.enums import SessionKind
 from ...accounts.models import PasswordReset
 from ...accounts.passwords import Argon2PasswordHasher
@@ -169,11 +170,23 @@ def test_reset_revokes_every_session_but_preserves_mcp_and_other_accounts(
         user = await AsyncDatabase.add_account(session, PASSWORD)
         other = await AsyncDatabase.add_account(session, PASSWORD)
         now = datetime.now(UTC)
-        sign_ins = SignInService(SessionRepository(session), Argon2PasswordHasher())
-        browser = await sign_ins.sign_in(user.email, PASSWORD, SessionKind.BROWSER, now)
-        extension = await sign_ins.sign_in(user.email, PASSWORD, SessionKind.EXTENSION, now)
-        second = await sign_ins.sign_in(user.email, PASSWORD, SessionKind.BROWSER, now)
-        unrelated = await sign_ins.sign_in(other.email, PASSWORD, SessionKind.BROWSER, now)
+        sign_ins = SignInService(
+            SessionRepository(session),
+            Argon2PasswordHasher(),
+            FailedAttempts(10, timedelta(minutes=15)),
+        )
+        browser = await sign_ins.sign_in(
+            user.email, PASSWORD, SessionKind.BROWSER, now, address="203.0.113.7"
+        )
+        extension = await sign_ins.sign_in(
+            user.email, PASSWORD, SessionKind.EXTENSION, now, address="203.0.113.7"
+        )
+        second = await sign_ins.sign_in(
+            user.email, PASSWORD, SessionKind.BROWSER, now, address="203.0.113.7"
+        )
+        unrelated = await sign_ins.sign_in(
+            other.email, PASSWORD, SessionKind.BROWSER, now, address="203.0.113.7"
+        )
         key = await mcp_key_service(session).create(user.user_id, None, now)
         link = await password_reset_service(session).issue(user.email, now)
         async with AsyncDatabase.api_client(session) as client:
