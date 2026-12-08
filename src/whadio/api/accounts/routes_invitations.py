@@ -69,7 +69,7 @@ async def list_invitations(
     summary="Invite a workspace member",
     description="Moderator or Owner only. Creates a seven-day, single-use invitation. Issuing "
     "another pending invitation to the same email replaces it and invalidates its old link.",
-    response_description="The invitation and its one-time link",
+    response_description="The invitation and, on an invite-only instance, its one-time link",
     responses={
         200: {"model": InvitationCreated, "description": "Replaced pending invitation"},
         **error_responses(
@@ -82,8 +82,7 @@ async def list_invitations(
                 422: DOC_INVALID,
                 429: "`INVITATION_LIMIT`, `INVITATION_COOLDOWN`, or `RATE_LIMITED` for too many "
                 "invitations from this address; see `Retry-After`",
-                503: "`INTEGRATION_UNAVAILABLE`: public URL is unset or verified-mode email "
-                "delivery is unavailable",
+                503: "`INTEGRATION_UNAVAILABLE`: public URL is unset",
             }
         ),
     },
@@ -117,7 +116,7 @@ async def create_invitation(
         created_at=invitation.created_at,
         expires_at=invitation.expires_at,
         link_active=invitation.link_active,
-        link=issued.url(public_url) if mode is RegistrationMode.INVITE_ONLY else None,
+        link=issued.url(public_url),
     )
 
 

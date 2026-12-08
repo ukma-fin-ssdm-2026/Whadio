@@ -835,7 +835,8 @@ paths:
               $ref: '#/components/schemas/InvitationCreate'
       responses:
         '201':
-          description: The invitation and its one-time link
+          description: The invitation and, on an invite-only instance, its one-time
+            link
           content:
             application/json:
               schema:
@@ -892,8 +893,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '503':
-          description: '`INTEGRATION_UNAVAILABLE`: public URL is unset or verified-mode
-            email delivery is unavailable'
+          description: '`INTEGRATION_UNAVAILABLE`: public URL is unset'
           content:
             application/json:
               schema:

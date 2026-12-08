@@ -53,6 +53,8 @@ from ..accounts.repositories import (
 )
 from ..accounts.reset_repository import PasswordResetRepository
 from ..accounts.services import (
+    IInvitationMailQueue,
+    InvitationMail,
     InvitationService,
     McpKeyService,
     RegistrationService,
@@ -88,6 +90,7 @@ from ..notifications.repositories import (
 from ..notifications.settings import NotificationSettings, load_notification_settings
 from ..notifications.templates import (
     HostedEviction,
+    InvitationLinkNotice,
     NoticeKind,
     PasswordResetNotice,
     ProcessingFailed,
@@ -781,11 +784,37 @@ def workspace_service(session: Session) -> WorkspaceService:
 Workspaces = Annotated[WorkspaceService, Depends(workspace_service)]
 
 
+class OutboxInvitationMail:
+    """Accounts' `IInvitationMailQueue`, answered by the notification outbox.
+
+    Only IDs and times are kept: when the scheduler sends the mail, Accounts gives it the address,
+    the names it shows and a new token.
+    """
+
+    def __init__(self, outbox: INotificationOutbox) -> None:
+        self._outbox: INotificationOutbox = outbox
+
+    async def reserve(self, mail: InvitationMail) -> None:
+        invitation_id, issued_at = mail.invitation_id, mail.issued_at
+        await self._outbox.reserve(
+            None,
+            f"{NoticeKind.INVITATION_LINK}:{invitation_id}:{issued_at.isoformat()}",
+            InvitationLinkNotice(
+                invitation_id=invitation_id, issued_at=issued_at, expires_at=mail.expires_at
+            ),
+        )
+
+
+def outbox_invitation_mail(session: AsyncSession) -> IInvitationMailQueue:
+    return OutboxInvitationMail(NotificationOutboxRepository(session))
+
+
 def invitation_service(session: Session) -> InvitationService:
     return InvitationService(
         InvitationRepository(session),
         WorkspaceMembershipService(MembershipRepository(session)),
         AuditWriter(session),
+        outbox_invitation_mail(session),
     )
 
 

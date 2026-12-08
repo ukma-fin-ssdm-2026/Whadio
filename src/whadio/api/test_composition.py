@@ -31,7 +31,11 @@ from ..accounts.enums import LlmProvider, NotesTemplate, SessionKind, WorkspaceR
 from ..accounts.models import McpKey, Session, User, Workspace, WorkspaceMembership
 from ..accounts.password_resets import PasswordResetMail, PasswordResetMailKind
 from ..accounts.repositories import MembershipRepository, WorkspaceSettingsRepository
-from ..accounts.services import WorkspaceMembershipService, WorkspaceSettingsService
+from ..accounts.services import (
+    InvitationMail,
+    WorkspaceMembershipService,
+    WorkspaceSettingsService,
+)
 from ..audit.contracts import ContentEvent
 from ..audit.enums import AuditAction
 from ..audit.models import AuditEvent
@@ -77,6 +81,7 @@ from ..notifications.fakes import InMemoryNotificationOutbox
 from ..notifications.models import NotificationOutbox
 from ..notifications.repositories import NotificationOutboxRepository, notice_payload
 from ..notifications.templates import (
+    InvitationLinkNotice,
     NoticeKind,
     PasswordResetNotice,
     ProcessingFailed,
@@ -103,6 +108,7 @@ from .accounts.schemas import Preset
 from .app import create_app
 from .composition import (
     CompositionRoot,
+    OutboxInvitationMail,
     OutboxPasswordResetMail,
     OutboxProcessingNotices,
     OutboxShareNotices,
@@ -1982,6 +1988,35 @@ def test_reset_mail_issued_again_is_reserved_again() -> None:
     asyncio.run(OutboxPasswordResetMail(outbox, outbox).reserve(again))
     # Assert
     assert len(outbox.notices) == 2
+
+
+# --- Invitation mail ---
+
+
+def test_invitation_mail_is_reserved_with_ids_and_times_only() -> None:
+    # Arrange
+    outbox = InMemoryNotificationOutbox(lambda: datetime.now(UTC))
+    issued_at = datetime.now(UTC)
+    mail = InvitationMail(uuid4(), issued_at, issued_at + timedelta(days=7))
+    # Act
+    asyncio.run(OutboxInvitationMail(outbox).reserve(mail))
+    # Assert
+    assert [
+        (stored.recipient_id, stored.dedupe_key, stored.payload)
+        for stored in outbox.notices.values()
+    ] == [
+        (
+            None,
+            f"invitation_link:{mail.invitation_id}:{issued_at.isoformat()}",
+            notice_payload(
+                InvitationLinkNotice(
+                    invitation_id=mail.invitation_id,
+                    issued_at=issued_at,
+                    expires_at=mail.expires_at,
+                )
+            ),
+        )
+    ]
 
 
 # --- Regenerating notes ---
