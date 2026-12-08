@@ -535,9 +535,19 @@ class IInvitationRepository(Protocol):
     ) -> tuple[WorkspaceInvitation, bool] | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class InvitationNames:
+    workspace_name: str
+    inviter_name: str
+
+
 class IInvitationTokens(Protocol):
     async def lock(self, invitation_id: UUID, /) -> WorkspaceInvitation | None:
         """Lock the invitation for the caller's transaction and read it after the lock."""
+        ...
+
+    async def names(self, invitation_id: UUID, /) -> InvitationNames | None:
+        """The workspace's name and the inviter's display name; None once either is gone."""
         ...
 
     async def replace_token(self, invitation_id: UUID, token_hash: str, /) -> None: ...
@@ -683,6 +693,21 @@ class InvitationRepository:
             return None
         invitation, inviter_role = found
         return self._read(invitation, inviter_role)
+
+    async def names(self, invitation_id: UUID) -> InvitationNames | None:
+        found = (
+            await self._session.execute(
+                select(Workspace.name, User.name)
+                .select_from(Invitation)
+                .join(Workspace, Workspace.workspace_id == Invitation.workspace_id)
+                .join(User, User.user_id == Invitation.invited_by_user_id)
+                .where(Invitation.invitation_id == invitation_id)
+            )
+        ).one_or_none()
+        if found is None:
+            return None
+        workspace_name, inviter_name = found
+        return InvitationNames(workspace_name, inviter_name)
 
     async def replace_token(self, invitation_id: UUID, token_hash: str) -> None:
         await self._session.execute(

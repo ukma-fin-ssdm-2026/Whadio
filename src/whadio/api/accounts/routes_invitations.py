@@ -80,7 +80,8 @@ async def list_invitations(
                 404: _NOT_FOUND,
                 409: "`PERSONAL_WORKSPACE`, or `ALREADY_MEMBER`",
                 422: DOC_INVALID,
-                429: "`INVITATION_LIMIT` or `INVITATION_COOLDOWN`; see `Retry-After`",
+                429: "`INVITATION_LIMIT`, `INVITATION_COOLDOWN`, or `RATE_LIMITED` for too many "
+                "invitations from this address; see `Retry-After`",
                 503: "`INTEGRATION_UNAVAILABLE`: public URL is unset",
             }
         ),

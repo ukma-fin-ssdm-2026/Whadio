@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { theme } from "./index";
 import { darkPalette, lightPalette } from "./palette";
 
-const DARK_RULE = /@media \(prefers-color-scheme: dark\)\{:root\{[^}]*\}\}/g;
+const DARK_RULE = /\.dark\{[^}]*\}/g;
 const VARIABLE_DECLARATION = /(--mui-[\w-]+):([^;}]+)/g;
 
 const colourVariables = (palette: PaletteOptions) => ({
@@ -144,7 +144,7 @@ test("the default scheme defines the light palette's colours", () => {
   expect(defaults).toMatchObject(expected);
 });
 
-test("the prefers-color-scheme dark rule defines the dark palette's colours", () => {
+test("the dark class defines the dark palette's colours", () => {
   // Arrange
   const expected = colourVariables(darkPalette);
 

@@ -250,7 +250,8 @@ interfaces to `web`, and, with bundled storage, proxies access-checked presigned
 HEAD requests to object storage. With an external S3-compatible service, presigned HTTPS links
 point directly to that service. nginx streams recording and chunk request bodies without disk
 buffering, allows 501 MiB only on the recording-upload route and 9 MiB only on the chunk route,
-keeps a 1 MiB default elsewhere, and rate-limits sign-in attempts per client address. Only the
+keeps a 1 MiB default elsewhere, and rate-limits sign-in, registration, password-reset and
+invitation requests per client address. Only the
 isolated Compose proxy subnet is trusted to supply forwarded client headers. There is no load balancer: one `web`
 instance is enough at the project's scale, and more can be added as an nginx upstream later.
 

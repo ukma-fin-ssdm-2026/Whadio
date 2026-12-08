@@ -38,6 +38,7 @@ from ..notifications.repositories import INotificationOutbox, NotificationOutbox
 from ..notifications.services import (
     AccountLinkMail,
     DeliveryUnit,
+    InvitationLinkMail,
     IRecipientDirectory,
     NotificationDrainer,
     Recipient,
@@ -181,17 +182,19 @@ class AccountLinkRenewal:
                 if recipient is None:
                     return None
                 return AccountLinkMail(recipient, reset.link.url(self._public_url))
-            case InvitationLinkNotice():
-                invitation = await self._renewals.invitations.renew(
-                    notice.invitation_id, notice.issued_at, self._now()
-                )
-                return (
-                    None
-                    if invitation is None
-                    else AccountLinkMail(
-                        Recipient("", invitation.email), invitation.url(self._public_url)
-                    )
-                )
+
+    async def renew_invitation(self, notice: InvitationLinkNotice) -> InvitationLinkMail | None:
+        invitation = await self._renewals.invitations.renew(
+            notice.invitation_id, notice.issued_at, self._now()
+        )
+        if invitation is None:
+            return None
+        return InvitationLinkMail(
+            Recipient("", invitation.email),
+            invitation.url(self._public_url),
+            invitation.names.workspace_name,
+            invitation.names.inviter_name,
+        )
 
 
 class DeliveryTransactions:

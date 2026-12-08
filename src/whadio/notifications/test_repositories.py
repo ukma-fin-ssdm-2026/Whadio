@@ -308,11 +308,7 @@ def test_payload_that_is_not_an_object_is_refused(async_database: AsyncDatabase)
         pytest.param(REGISTRATION, True, id="registration-link-with-recipient"),
         pytest.param(
             InvitationLinkNotice(
-                invitation_id=uuid4(),
-                issued_at=LONG_AGO,
-                expires_at=LONG_AGO + timedelta(days=7),
-                workspace_name="Product team",
-                inviter_name="Olena Koval",
+                invitation_id=uuid4(), issued_at=LONG_AGO, expires_at=LONG_AGO + timedelta(days=7)
             ),
             True,
             id="invitation-link-with-recipient",
