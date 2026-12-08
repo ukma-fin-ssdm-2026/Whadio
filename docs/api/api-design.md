@@ -330,7 +330,14 @@ Paths are relative to `/api/v1` unless they start with `/health`. Each operation
 - **Errors:**
   - `401 INVALID_CREDENTIALS`: unknown address or wrong password. The error never says which,
     so it cannot be used to find accounts.
-  - `429 RATE_LIMITED`: too many attempts from this IP address.
+  - `429 RATE_LIMITED`: one of two per-address limits, both answering "Too many sign-in
+    attempts; retry later" with `Retry-After`:
+    - the reverse proxy's, on every sign-in, successful ones included: 6 at once, then one
+      every 12 seconds, with `Retry-After: 60`;
+    - the application's, on failed sign-ins only: `WHADIO_SIGN_IN_ATTEMPT_LIMIT` (10) within
+      `WHADIO_SIGN_IN_ATTEMPT_WINDOW_SECONDS` (900). `Retry-After` says when the oldest of
+      them stops counting. The correct password is refused too while the address is limited.
+      An IPv6 address is counted with the rest of its /64.
 
 #### `DELETE /sessions/current` · Sign out
 
@@ -1050,9 +1057,10 @@ These apply to many operations, so section 4 does not repeat them:
   different body (section 6.8).
 - **`409 IDEMPOTENCY_KEY_IN_USE`** *(designed)*: an `Idempotency-Key` whose first request is
   still running.
-- **`429 RATE_LIMITED`:** the reverse proxy's per-address limit on a `POST`. It applies only to
-  sign-in, the registration and reset requests and creating an invitation, and each of them
-  documents it.
+- **`429 RATE_LIMITED`:** a per-address limit. The reverse proxy's applies to a `POST` to
+  sign-in, the registration and reset requests and creating an invitation; the application's
+  applies to failed sign-ins. Each endpoint documents its limits. The MCP server refuses an
+  address past its failure limit with a tool error instead (section 6.11).
 - **`404 NOT_FOUND`, `405 METHOD_NOT_ALLOWED`:** an unknown path, or a method the path does
   not support.
 - **`500 INTERNAL_ERROR`:** an unexpected failure. The body carries only the `request_id`.
@@ -1340,7 +1348,13 @@ The MCP server at `/mcp/` exposes four read-only tools: `list_meetings`, `search
 The tools act as the owner of the presented MCP key and read through Access Policy, so a
 restricted meeting stays invisible to an assistant (FR-044). Keys are issued and revoked through
 the browser-authenticated REST API, stored only as SHA-256 hashes, and checked on every MCP call.
-Revoked and expired keys are refused.
+Revoked and expired keys are refused with the same message as a missing or unknown key. After
+`WHADIO_MCP_ATTEMPT_LIMIT` (30) failed authentications from one address (an IPv6 address with
+the rest of its /64) within `WHADIO_MCP_ATTEMPT_WINDOW_SECONDS` (300), every call from it is
+refused, a valid key included, until the oldest failure leaves the window. The reverse proxy
+does not limit `/mcp/`. Each call is counted before its key is looked up and forgiven once the
+key proves valid, so concurrent calls cannot pass the limit together. The counts live in the
+`web` process's memory (high-level design, section 9).
 
 Generating the server from the OpenAPI specification (`FastMCP.from_fastapi`) was rejected for
 two reasons:
@@ -1392,3 +1406,6 @@ OpenAI Codex assisted with the #189 reset request endpoint and documentation.
 The per-address limits on link and invitation requests (#470) were documented with Claude Code.
 
 The upload preset contract (#362) was documented with OpenAI Codex.
+
+The application's limits on failed sign-ins and MCP authentications (#89) were documented with
+Claude Code.

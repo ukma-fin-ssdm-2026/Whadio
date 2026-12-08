@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 
 from ...accounts import enums
 from ..composition import SignIns
@@ -32,9 +32,15 @@ router = APIRouter(tags=["accounts"])
         }
     ),
 )
-async def sign_in(payload: SignIn, response: Response, sign_ins: SignIns) -> SessionRead:
+async def sign_in(
+    payload: SignIn, request: Request, response: Response, sign_ins: SignIns
+) -> SessionRead:
     signed = await sign_ins.sign_in(
-        payload.email, payload.password, enums.SessionKind(payload.kind.value), datetime.now(UTC)
+        payload.email,
+        payload.password,
+        enums.SessionKind(payload.kind.value),
+        datetime.now(UTC),
+        address="" if request.client is None else request.client.host,
     )
     if payload.kind is SessionKind.EXTENSION:
         return SessionRead(

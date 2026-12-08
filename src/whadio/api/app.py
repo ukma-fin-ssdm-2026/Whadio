@@ -36,6 +36,7 @@ from .composition import (
     outbox_registration_mail,
     registration_mode,
     runtime_database,
+    sign_in_attempts,
     transaction,
 )
 from .core.errors import register_error_handlers
@@ -101,7 +102,7 @@ def create_app(
     web_settings: WebSettings | None = None,
 ) -> FastAPI:
     composition = CompositionRoot(database, web_settings=web_settings)
-    mcp_app = build_mcp_server(composition.database).http_app(path="/")
+    mcp_app = build_mcp_server(composition.database, composition.mcp_attempts).http_app(path="/")
     app = FastAPI(
         title="Whadio API",
         description=DESCRIPTION.strip(),
@@ -136,6 +137,7 @@ def create_app(
     register_error_handlers(app)
     app.dependency_overrides[api_version] = lambda: app.version
     app.dependency_overrides[registration_mode] = lambda: composition.registration_mode
+    app.dependency_overrides[sign_in_attempts] = lambda: composition.sign_in_attempts
     app.dependency_overrides[notes_llm] = composition.notes_llm
     app.dependency_overrides[export_public_url] = lambda: composition.public_url
 

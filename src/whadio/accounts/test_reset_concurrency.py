@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import override
 from uuid import UUID
 
@@ -11,6 +11,7 @@ from conftest import AsyncDatabase
 
 from ..shared.database import Database, DatabaseSettings
 from ..shared.errors import UseCaseError
+from .attempts import FailedAttempts
 from .enums import SessionKind
 from .models import User
 from .password_resets import PasswordResetLink, PasswordResetService
@@ -141,9 +142,15 @@ def test_sign_in_waiting_for_reset_cannot_use_old_password(
                 try:
                     async with database.transaction() as session:
                         await SignInService(
-                            ObservedSessionRepository(session, started), Argon2PasswordHasher()
+                            ObservedSessionRepository(session, started),
+                            Argon2PasswordHasher(),
+                            FailedAttempts(10, timedelta(minutes=15)),
                         ).sign_in(
-                            email, "OriginalPassword1", SessionKind.BROWSER, datetime.now(UTC)
+                            email,
+                            "OriginalPassword1",
+                            SessionKind.BROWSER,
+                            datetime.now(UTC),
+                            address="203.0.113.7",
                         )
                 except UseCaseError as error:
                     return error.code.value
