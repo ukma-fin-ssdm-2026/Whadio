@@ -535,6 +535,14 @@ class IInvitationRepository(Protocol):
     ) -> tuple[WorkspaceInvitation, bool] | None: ...
 
 
+class IInvitationTokens(Protocol):
+    async def lock(self, invitation_id: UUID, /) -> WorkspaceInvitation | None:
+        """Lock the invitation for the caller's transaction and read it after the lock."""
+        ...
+
+    async def replace_token(self, invitation_id: UUID, token_hash: str, /) -> None: ...
+
+
 class InvitationRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session: AsyncSession = session
@@ -661,6 +669,27 @@ class InvitationRepository:
             invitation.responded_at = now
             await self._session.flush()
         return self._read(invitation, inviter_role), was_pending
+
+    async def lock(self, invitation_id: UUID) -> WorkspaceInvitation | None:
+        found = (
+            await self._session.execute(
+                self._with_inviter_role()
+                .where(Invitation.invitation_id == invitation_id)
+                .with_for_update(of=Invitation)
+                .execution_options(populate_existing=True)
+            )
+        ).one_or_none()
+        if found is None:
+            return None
+        invitation, inviter_role = found
+        return self._read(invitation, inviter_role)
+
+    async def replace_token(self, invitation_id: UUID, token_hash: str) -> None:
+        await self._session.execute(
+            update(Invitation)
+            .where(Invitation.invitation_id == invitation_id)
+            .values(token_hash=token_hash)
+        )
 
     @staticmethod
     def _with_inviter_role() -> Select[Invitation, WorkspaceRole]:

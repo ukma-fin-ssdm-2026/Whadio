@@ -19,6 +19,7 @@ from .smtp import IMailSender, MailDeliveryError, OutgoingMail
 from .templates import (
     AccountLinkNotice,
     AppLinks,
+    InvitationLinkNotice,
     Locale,
     MailContent,
     PasswordResetNotice,
@@ -166,7 +167,12 @@ class NotificationDrainer:
         except ValidationError:
             return "The stored payload does not fit its kind"
         match notice:
-            case RegistrationLinkNotice() | PasswordResetNotice() | SignInReminderNotice():
+            case (
+                RegistrationLinkNotice()
+                | PasswordResetNotice()
+                | SignInReminderNotice()
+                | InvitationLinkNotice()
+            ):
                 link = await unit.account_links.renew(notice)
                 if link is None:
                     return "The link was used, issued again or has expired"

@@ -1,5 +1,6 @@
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from uuid import UUID
@@ -22,8 +23,10 @@ from ..accounts.repositories import (
 from ..accounts.reset_repository import PasswordResetRepository
 from ..accounts.services import (
     InvitationCleanupService,
+    InvitationRenewal,
     RegistrationCleanupService,
     RegistrationIssuer,
+    RenewedInvitation,
     RenewedRegistration,
     SessionCleanupService,
     WorkspaceMembershipService,
@@ -44,6 +47,7 @@ from ..notifications.smtp import SmtpMailSender
 from ..notifications.templates import (
     AccountLinkNotice,
     AppLinks,
+    InvitationLinkNotice,
     NoticeKind,
     PasswordResetNotice,
     RecordingDeletionWarning,
@@ -124,19 +128,30 @@ class IPasswordResetRenewal(Protocol):
     ) -> RenewedPasswordReset | None: ...
 
 
+class IInvitationRenewal(Protocol):
+    async def renew(
+        self, invitation_id: UUID, issued_at: datetime, now: datetime, /
+    ) -> RenewedInvitation | None: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LinkRenewals:
+    registrations: IRegistrationRenewal
+    resets: IPasswordResetRenewal
+    invitations: IInvitationRenewal
+
+
 class AccountLinkRenewal:
     """Notifications' `IAccountLinks`, answered by Accounts."""
 
     def __init__(
         self,
-        registrations: IRegistrationRenewal,
-        resets: IPasswordResetRenewal,
+        renewals: LinkRenewals,
         recipients: IRecipientDirectory,
         public_url: str,
         now: Callable[[], datetime],
     ) -> None:
-        self._registrations: IRegistrationRenewal = registrations
-        self._resets: IPasswordResetRenewal = resets
+        self._renewals: LinkRenewals = renewals
         self._recipients: IRecipientDirectory = recipients
         self._public_url: str = public_url
         self._now: Callable[[], datetime] = now
@@ -148,7 +163,7 @@ class AccountLinkRenewal:
     async def renew(self, notice: AccountLinkNotice) -> AccountLinkMail | None:
         match notice:
             case RegistrationLinkNotice():
-                registration = await self._registrations.renew(
+                registration = await self._renewals.registrations.renew(
                     notice.registration_id, notice.issued_at, self._now()
                 )
                 if registration is None:
@@ -157,13 +172,26 @@ class AccountLinkRenewal:
                     Recipient("", registration.email), registration.link.url(self._public_url)
                 )
             case PasswordResetNotice() | SignInReminderNotice():
-                reset = await self._resets.renew(notice.reset_id, notice.issued_at, self._now())
+                reset = await self._renewals.resets.renew(
+                    notice.reset_id, notice.issued_at, self._now()
+                )
                 if reset is None:
                     return None
                 recipient = await self._recipients.recipient(reset.user_id)
                 if recipient is None:
                     return None
                 return AccountLinkMail(recipient, reset.link.url(self._public_url))
+            case InvitationLinkNotice():
+                invitation = await self._renewals.invitations.renew(
+                    notice.invitation_id, notice.issued_at, self._now()
+                )
+                return (
+                    None
+                    if invitation is None
+                    else AccountLinkMail(
+                        Recipient("", invitation.email), invitation.url(self._public_url)
+                    )
+                )
 
 
 class DeliveryTransactions:
@@ -182,8 +210,11 @@ class DeliveryTransactions:
                 NotificationOutboxRepository(session),
                 recipients,
                 AccountLinkRenewal(
-                    RegistrationIssuer(RegistrationRepository(session), sessions),
-                    PasswordResetRenewal(PasswordResetRepository(session), sessions),
+                    LinkRenewals(
+                        RegistrationIssuer(RegistrationRepository(session), sessions),
+                        PasswordResetRenewal(PasswordResetRepository(session), sessions),
+                        InvitationRenewal(InvitationRepository(session)),
+                    ),
                     recipients,
                     self._public_url,
                     lambda: datetime.now(UTC),

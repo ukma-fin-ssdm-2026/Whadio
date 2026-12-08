@@ -20,6 +20,7 @@ from .repositories import (
 )
 from .templates import (
     HostedEviction,
+    InvitationLinkNotice,
     Notice,
     NoticeKind,
     PasswordResetNotice,
@@ -305,9 +306,20 @@ def test_payload_that_is_not_an_object_is_refused(async_database: AsyncDatabase)
     [
         pytest.param(FINISHED, False, id="activity-notice-without-recipient"),
         pytest.param(REGISTRATION, True, id="registration-link-with-recipient"),
+        pytest.param(
+            InvitationLinkNotice(
+                invitation_id=uuid4(),
+                issued_at=LONG_AGO,
+                expires_at=LONG_AGO + timedelta(days=7),
+                workspace_name="Product team",
+                inviter_name="Olena Koval",
+            ),
+            True,
+            id="invitation-link-with-recipient",
+        ),
     ],
 )
-def test_only_a_registration_link_goes_without_a_recipient_account(
+def test_only_a_registration_or_invitation_link_goes_without_a_recipient_account(
     async_database: AsyncDatabase, notice: Notice, *, addressed: bool
 ) -> None:
     # Arrange

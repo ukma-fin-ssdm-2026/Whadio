@@ -11,7 +11,14 @@ from ..shared.errors import Failure, RateLimitError, UseCaseError
 from ..shared.pagination import ListWindow
 from .enums import InvitationRole, InvitationStatus, RegistrationMode, WorkspaceRole
 from .repositories import InvitationIssue, InvitationWindow, WorkspaceInvitation
-from .services import INVITATION_LIFETIME, InvitationRequest, InvitationService
+from .services import (
+    INVITATION_LIFETIME,
+    InvitationRenewal,
+    InvitationRequest,
+    InvitationService,
+    RenewedInvitation,
+)
+from .tokens import generated_token_hash
 
 NOW = datetime(2026, 10, 30, 12, 0, tzinfo=UTC)
 
@@ -284,3 +291,76 @@ def test_invitation_checks_preserve_documented_order(
         asyncio.run(scenario())
     # Assert
     assert (failure.value.code, invitations.issued_hash, audit.events) == (expected, None, [])
+
+
+CURRENT = Invitations().invitation
+
+
+class InvitationTokens:
+    def __init__(self, invitation: WorkspaceInvitation | None) -> None:
+        self.invitation: WorkspaceInvitation | None = invitation
+        self.token_hash: str | None = None
+
+    async def lock(self, invitation_id: UUID) -> WorkspaceInvitation | None:
+        del invitation_id
+        return self.invitation
+
+    async def replace_token(self, invitation_id: UUID, token_hash: str) -> None:
+        del invitation_id
+        self.token_hash = token_hash
+
+
+def renew(tokens: InvitationTokens, now: datetime = NOW) -> RenewedInvitation | None:
+    return asyncio.run(InvitationRenewal(tokens).renew(CURRENT.invitation_id, NOW, now))
+
+
+def renewed_link(tokens: InvitationTokens) -> RenewedInvitation:
+    renewed = renew(tokens)
+    if renewed is None:
+        raise AssertionError("the current link was not renewed")
+    return renewed
+
+
+def test_renewed_invitation_link_goes_to_the_invited_address() -> None:
+    # Arrange
+    tokens = InvitationTokens(CURRENT)
+    # Act
+    renewed = renewed_link(tokens)
+    # Assert
+    assert (renewed.email, renewed.url("https://whadio.example.com/")) == (
+        "new@example.com",
+        f"https://whadio.example.com/invitations/{CURRENT.invitation_id}#token={renewed.token}",
+    )
+
+
+def test_invitation_renewal_stores_only_the_hash_of_the_new_token() -> None:
+    # Arrange
+    tokens = InvitationTokens(CURRENT)
+    # Act
+    renewed = renewed_link(tokens)
+    # Assert
+    assert tokens.token_hash == generated_token_hash(renewed.token)
+
+
+@pytest.mark.parametrize(
+    ("invitation", "renewed_at"),
+    [
+        pytest.param(None, NOW, id="deleted"),
+        pytest.param(replace(CURRENT, created_at=NOW + timedelta(hours=1)), NOW, id="issued-again"),
+        pytest.param(replace(CURRENT, status=InvitationStatus.CANCELLED), NOW, id="cancelled"),
+        pytest.param(replace(CURRENT, status=InvitationStatus.ACCEPTED), NOW, id="accepted"),
+        pytest.param(replace(CURRENT, status=InvitationStatus.DECLINED), NOW, id="declined"),
+        pytest.param(replace(CURRENT, inviter_role=WorkspaceRole.MEMBER), NOW, id="demoted"),
+        pytest.param(replace(CURRENT, inviter_role=None), NOW, id="inviter-left"),
+        pytest.param(CURRENT, CURRENT.expires_at, id="expired"),
+    ],
+)
+def test_invitation_renewal_refuses_a_link_that_can_no_longer_be_used(
+    invitation: WorkspaceInvitation | None, renewed_at: datetime
+) -> None:
+    # Arrange
+    tokens = InvitationTokens(invitation)
+    # Act
+    renewed = renew(tokens, renewed_at)
+    # Assert
+    assert (renewed, tokens.token_hash) == (None, None)

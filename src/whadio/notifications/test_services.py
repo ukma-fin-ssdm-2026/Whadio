@@ -21,6 +21,7 @@ from .settings import OutboxSettings
 from .smtp import IMailSender, MailDeliveryError, OutgoingMail
 from .templates import (
     AppLinks,
+    InvitationLinkNotice,
     Locale,
     Notice,
     NoticeKind,
@@ -48,6 +49,17 @@ REGISTRATION = RegistrationLinkNotice(
     expires_at=NOW + timedelta(hours=24),
     address_key=ADDRESS_KEY,
 )
+INVITATION = InvitationLinkNotice(
+    invitation_id=uuid4(),
+    issued_at=NOW,
+    expires_at=NOW + timedelta(days=7),
+    workspace_name="Product team",
+    inviter_name="Olena Koval",
+)
+UNADDRESSED_LINKS = [
+    pytest.param(REGISTRATION, id="registration-link"),
+    pytest.param(INVITATION, id="invitation-link"),
+]
 RENEWED_REGISTRATION = AccountLinkMail(
     Recipient("", "new@example.com"), "https://whadio.example.com/registrations/1#token=fresh"
 )
@@ -154,10 +166,11 @@ def test_activity_notice_without_a_recipient_is_not_mailed() -> None:
     assert result == DrainResult(sent=0, failed=1)
 
 
-def test_account_link_is_mailed_to_the_address_its_renewal_names() -> None:
+@pytest.mark.parametrize("notice", UNADDRESSED_LINKS)
+def test_account_link_is_mailed_to_the_address_its_renewal_names(notice: Notice) -> None:
     # Arrange
     subject = delivery(account_links=FixedAccountLinks(RENEWED_REGISTRATION))
-    subject.reserve("registration", None, REGISTRATION)
+    subject.reserve("link", None, notice)
     # Act
     subject.drain()
     # Assert
@@ -174,10 +187,11 @@ def test_account_link_mail_carries_the_renewed_link() -> None:
     assert RENEWED_REGISTRATION.url in subject.sender.sent[0].body
 
 
-def test_account_link_that_cannot_be_renewed_is_not_mailed() -> None:
+@pytest.mark.parametrize("notice", UNADDRESSED_LINKS)
+def test_account_link_that_cannot_be_renewed_is_not_mailed(notice: Notice) -> None:
     # Arrange
     subject = delivery(account_links=FixedAccountLinks(None))
-    subject.reserve("registration", None, REGISTRATION)
+    subject.reserve("link", None, notice)
     # Act
     result = subject.drain()
     # Assert

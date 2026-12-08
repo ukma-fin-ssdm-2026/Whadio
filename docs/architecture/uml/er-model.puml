@@ -455,7 +455,8 @@ note bottom of NotificationOutbox
   payload holds metadata only, never
   content; last_error names no address.
   No recipient only for a registration
-  link; account links carry no token.
+  or invitation link; links carry no
+  token.
   Sent notices are deleted after a
   short retention.
 end note

@@ -17,6 +17,7 @@ class NoticeKind(StrEnum):
     REGISTRATION_LINK = "registration_link"
     RESET_LINK = "password_reset"
     SIGN_IN_REMINDER = "sign_in_reminder"
+    INVITATION_LINK = "invitation_link"
 
 
 class Locale(StrEnum):
@@ -90,6 +91,9 @@ class _IssuedLink(BaseModel):
         description="When the link was issued; once it is issued again, this notice is stale"
     )
     expires_at: AwareDatetime = Field(description="When the link stops working")
+
+
+class _AddressLimitedLink(_IssuedLink):
     address_key: str = Field(
         pattern=r"^[0-9a-f]{64}$",
         description="Key of the address the mail goes to, from `address_key`; NFR-018 limits "
@@ -102,25 +106,34 @@ def address_key(email: str) -> str:
     return hashlib.sha256(email.lower().encode()).hexdigest()
 
 
-class RegistrationLinkNotice(_IssuedLink):
+class RegistrationLinkNotice(_AddressLimitedLink):
     kind: Literal[NoticeKind.REGISTRATION_LINK] = Field(
         default=NoticeKind.REGISTRATION_LINK, description="Kind of the notice"
     )
     registration_id: UUID = Field(description="Pending registration the link completes")
 
 
-class PasswordResetNotice(_IssuedLink):
+class PasswordResetNotice(_AddressLimitedLink):
     kind: Literal[NoticeKind.RESET_LINK] = Field(
         default=NoticeKind.RESET_LINK, description="Kind of the notice"
     )
     reset_id: UUID = Field(description="Pending password reset the link completes")
 
 
-class SignInReminderNotice(_IssuedLink):
+class SignInReminderNotice(_AddressLimitedLink):
     kind: Literal[NoticeKind.SIGN_IN_REMINDER] = Field(
         default=NoticeKind.SIGN_IN_REMINDER, description="Kind of the notice"
     )
     reset_id: UUID = Field(description="Pending password reset the reminder offers")
+
+
+class InvitationLinkNotice(_IssuedLink):
+    kind: Literal[NoticeKind.INVITATION_LINK] = Field(
+        default=NoticeKind.INVITATION_LINK, description="Kind of the notice"
+    )
+    invitation_id: UUID = Field(description="Pending invitation the link answers")
+    workspace_name: str = Field(min_length=1, description="Name of the workspace invited to")
+    inviter_name: str = Field(min_length=1, description="Display name of the inviting account")
 
 
 type ActivityNotice = (
@@ -130,7 +143,9 @@ type ActivityNotice = (
     | ProcessingFinished
     | ProcessingFailed
 )
-type AccountLinkNotice = RegistrationLinkNotice | PasswordResetNotice | SignInReminderNotice
+type AccountLinkNotice = (
+    RegistrationLinkNotice | PasswordResetNotice | SignInReminderNotice | InvitationLinkNotice
+)
 type Notice = ActivityNotice | AccountLinkNotice
 
 
@@ -214,6 +229,16 @@ def _render_english_account_link(
                     f"If you forgot your password, open this link by {until} to choose a new "
                     f"one:\n\n{url}\n\n"
                     "If it was not you, ignore this email: nothing changes.\n"
+                ),
+            )
+        case InvitationLinkNotice():
+            inviter, workspace = _one_line(notice.inviter_name), _one_line(notice.workspace_name)
+            return MailContent(
+                subject=f"{inviter} invited you to “{workspace}” on Whadio",
+                body=(
+                    f"{inviter} invited you to join the Whadio workspace “{workspace}”. To accept "
+                    f"or decline, open this link by {until}:\n\n{url}\n\n"
+                    "If you do not want to join, ignore this email: you join only if you accept.\n"
                 ),
             )
         case _:
