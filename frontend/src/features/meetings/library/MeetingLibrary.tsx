@@ -64,6 +64,7 @@ interface MeetingLibraryProps {
   selectedMeetingId: string;
   footer?: ReactNode;
   folderName?: (folderId: string) => string | undefined;
+  filtersBelowTitle?: boolean;
 }
 
 interface DateFilterProps {
@@ -118,6 +119,7 @@ export function MeetingLibrary({
   selectedMeetingId,
   footer,
   folderName,
+  filtersBelowTitle = false,
 }: MeetingLibraryProps) {
   const visible = meetings.filter((meeting) => matchesStateFilter(meeting, stateFilter));
   const filtered = query.trim() !== "" || stateFilter !== "all" || from !== "" || to !== "";
@@ -131,8 +133,12 @@ export function MeetingLibrary({
     <Stack sx={{ gap: 1.5 }}>
       <SectionHeader
         title={title}
+        actionsBelowTitle={filtersBelowTitle}
         actions={
-          <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
+          <Stack
+            direction="row"
+            sx={{ gap: 1, flexWrap: "wrap", width: filtersBelowTitle ? "100%" : undefined }}
+          >
             <TextField
               size="small"
               placeholder="Filter by name"

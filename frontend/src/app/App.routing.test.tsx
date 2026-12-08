@@ -1447,6 +1447,23 @@ describe("under a deployment prefix", () => {
 });
 
 describe("the folder of the workspace library", () => {
+  test("choosing a folder preserves all active filters in the URL", async () => {
+    // Arrange
+    const { user } = open(
+      "/workspaces/workspace?q=retro&state=failed&from=2026-10-05&to=2026-10-31",
+    );
+
+    // Act
+    await user.click(await screen.findByRole("button", { name: /^General/ }));
+
+    // Assert
+    await waitFor(() =>
+      expect(currentPath()).toBe(
+        "/workspaces/workspace?q=retro&state=failed&from=2026-10-05&to=2026-10-31&folder=folder",
+      ),
+    );
+  });
+
   test("a chosen folder reaches the URL", async () => {
     // Arrange
     const { user } = open("/workspaces/workspace");

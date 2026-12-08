@@ -58,7 +58,7 @@ export function WorkspaceMeetings({
   onTo,
   onClear,
 }: WorkspaceMeetingsProps) {
-  const { draft, type, clear: clearName } = useNameDraft(name, onName);
+  const { draft, type } = useNameDraft(name, onName);
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down("sm"), { noSsr: true });
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
@@ -69,8 +69,9 @@ export function WorkspaceMeetings({
   // A link can name a deleted or malformed folder; it waits for the list and then falls back to all.
   const knownFolder = folders.data?.some((folder) => folder.id === folderId) === true;
   const shownFolderId = knownFolder ? folderId : null;
-  const hasGlobalFilters = name.trim() !== "" || stateFilter !== "all" || from !== "" || to !== "";
-  const selectedFolderId = hasGlobalFilters ? null : shownFolderId;
+  const hasFilters = draft.trim() !== "" || stateFilter !== "all" || from !== "" || to !== "";
+  const selectedFolderId = shownFolderId;
+  const hasGlobalFilters = selectedFolderId === null && hasFilters;
   const visibleFolders = useMemo(
     () =>
       folders.data?.filter((folder) =>
@@ -80,7 +81,7 @@ export function WorkspaceMeetings({
   );
   const meetings = useInfiniteQuery({
     ...meetingQueries.list(workspaceId, name, selectedFolderId, rangeUnordered ? {} : range),
-    enabled: !rangeUnordered && (hasGlobalFilters || folderId === null || !folders.isPending),
+    enabled: !rangeUnordered && (folderId === null || !folders.isPending),
     placeholderData: keepPreviousData,
   });
   useEffect(() => {
@@ -90,10 +91,6 @@ export function WorkspaceMeetings({
   }, [folders.isSuccess, folderId, knownFolder, onFolder]);
 
   const selectFolder = (nextFolderId: string | null) => {
-    if ((hasGlobalFilters || draft.trim() !== "") && nextFolderId !== null) {
-      clearName();
-      onClear();
-    }
     onFolder(nextFolderId);
     setFolderPickerOpen(false);
     setFolderSearch("");
@@ -107,6 +104,9 @@ export function WorkspaceMeetings({
     selectedFolder?.meeting_count ??
     folders.data?.reduce((total, folder) => total + folder.meeting_count, 0) ??
     0;
+  const folderPickerAccessibleName = hasFilters
+    ? `Change folder (current: ${folderPickerLabel})`
+    : `Change folder (current: ${folderPickerLabel}, ${countOf(selectedFolderCount, "meeting")})`;
   const folderNames = useMemo(
     () => new Map(folders.data?.map((folder) => [folder.id, folder.name]) ?? []),
     [folders.data],
@@ -147,6 +147,7 @@ export function WorkspaceMeetings({
           onClick={() => setFolderPickerOpen(true)}
           aria-haspopup="dialog"
           aria-expanded={folderPickerOpen}
+          aria-label={folderPickerAccessibleName}
           sx={{
             display: { xs: "flex", sm: "none" },
             justifyContent: "space-between",
@@ -155,7 +156,7 @@ export function WorkspaceMeetings({
         >
           <Stack>
             <span>{folderPickerLabel}</span>
-            <span>{countOf(selectedFolderCount, "meeting")}</span>
+            {!hasFilters && <span>{countOf(selectedFolderCount, "meeting")}</span>}
           </Stack>
           <span aria-hidden="true">Change</span>
         </Button>
@@ -186,6 +187,7 @@ export function WorkspaceMeetings({
             from={from}
             to={to}
             rangeUnordered={rangeUnordered}
+            filtersBelowTitle
             onQuery={type}
             onStateFilter={onStateFilter}
             onFrom={onFrom}

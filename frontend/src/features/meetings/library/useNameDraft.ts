@@ -27,12 +27,5 @@ export function useNameDraft(name: string, onName: (name: string) => void) {
     }, NAME_DEBOUNCE_MS);
   };
 
-  const clear = () => {
-    clearTimeout(timer.current);
-    reported.current = "";
-    setDraft("");
-    onName("");
-  };
-
-  return { draft, type, clear };
+  return { draft, type };
 }

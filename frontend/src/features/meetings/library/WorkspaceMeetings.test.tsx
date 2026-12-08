@@ -6,6 +6,7 @@ import type { Schemas } from "@/shared/api/types";
 import { errorBody, meetingSummary, page } from "@/shared/testing/fixtures";
 import { renderWithProviders } from "@/shared/testing/render";
 import { http, server } from "@/shared/testing/server";
+import { stubViewportWidth } from "@/shared/testing/viewport";
 import { POLL_INTERVAL_MS } from "../api/meetings";
 import { WorkspaceMeetings } from "./WorkspaceMeetings";
 
@@ -14,6 +15,7 @@ const SECOND = meetingSummary({ id: "second", name: "Oldest sync" });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 beforeEach(() => {
@@ -89,6 +91,22 @@ async function loadSecondPage() {
   const { user } = renderMeetings();
   await user.click(await screen.findByRole("button", { name: "Load more" }));
   await screen.findByText("Oldest sync");
+}
+
+async function filterPlanningFolder() {
+  const searches = serveMeetings((search) =>
+    search.get("folder_id") === "planning"
+      ? page([
+          meetingSummary({ id: "planning-sync", folder_id: "planning", name: "Planning sync" }),
+        ])
+      : page([FIRST]),
+  );
+  const { user } = renderMeetings();
+  await screen.findByText("Newest sync");
+  await user.click(screen.getByRole("button", { name: /Planning 2 meetings/ }));
+  await user.type(screen.getByPlaceholderText("Filter by name"), "sync");
+  const row = await screen.findByRole("button", { name: /Planning sync/ });
+  return { searches, row };
 }
 
 test("Load more appends the next page", async () => {
@@ -363,4 +381,110 @@ test("opening a folder lists only meetings in that folder", async () => {
   await waitFor(() =>
     expect(rowTitles().map((title) => title?.textContent)).toEqual(["Oldest sync"]),
   );
+});
+
+test("a name filter stays scoped to the selected folder", async () => {
+  // Arrange
+  const expectedSearch = { limit: "100", folder_id: "planning", name: "sync" };
+
+  // Act
+  const { searches } = await filterPlanningFolder();
+
+  // Assert
+  await expect
+    .poll(() => Object.fromEntries(new URLSearchParams(searches.at(-1))))
+    .toEqual(expectedSearch);
+});
+
+test("a folder-scoped meeting row does not repeat the folder name", async () => {
+  // Arrange
+  const folderName = "Planning";
+
+  // Act
+  const { row } = await filterPlanningFolder();
+
+  // Assert
+  expect(row.querySelector(".MuiListItemText-secondary")).not.toHaveTextContent(folderName);
+});
+
+test("global name-filter results include their folder name", async () => {
+  // Arrange
+  serveMeetings(() =>
+    page([meetingSummary({ id: "planning-sync", folder_id: "planning", name: "Planning sync" })]),
+  );
+  const { user } = renderMeetings();
+
+  // Act
+  await user.type(await screen.findByPlaceholderText("Filter by name"), "sync");
+  const row = await screen.findByRole("button", { name: /Planning sync/ });
+
+  // Assert
+  expect(row.querySelector(".MuiListItemText-secondary")).toHaveTextContent("Planning");
+});
+
+test("the phone folder trigger opens the folder picker", async () => {
+  // Arrange
+  stubViewportWidth(390);
+  serveMeetings(() => page([FIRST]));
+  const { user } = renderMeetings();
+
+  // Act
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Change folder (current: All meetings, 3 meetings)",
+    }),
+  );
+
+  // Assert
+  expect(await screen.findByRole("dialog", { name: "Choose a folder" })).toBeVisible();
+});
+
+test("choosing a phone folder keeps the active name filter", async () => {
+  // Arrange
+  stubViewportWidth(390);
+  const searches = serveMeetings((search) =>
+    page([
+      meetingSummary({
+        id: search.get("folder_id") === "planning" ? "planning-retro" : "general-retro",
+        folder_id: search.get("folder_id") ?? "folder",
+        name: "Retro sync",
+      }),
+    ]),
+  );
+  const { user } = renderMeetings();
+  await user.type(await screen.findByPlaceholderText("Filter by name"), "retro");
+  await screen.findByText("Retro sync");
+
+  // Act
+  await user.click(
+    screen.getByRole("button", { name: "Change folder (current: All folders (filtered))" }),
+  );
+  await user.click(await screen.findByRole("button", { name: /Planning 2 meetings/ }));
+
+  // Assert
+  await expect
+    .poll(() => Object.fromEntries(new URLSearchParams(searches.at(-1))))
+    .toEqual({ limit: "100", folder_id: "planning", name: "retro" });
+});
+
+test("a phone folder trigger hides the unfiltered total while filtering", async () => {
+  // Arrange
+  stubViewportWidth(390);
+  serveMeetings(() => page([FIRST]));
+  const { user } = renderMeetings();
+  await user.type(await screen.findByPlaceholderText("Filter by name"), "retro");
+
+  // Act
+  const trigger = await screen.findByRole("button", {
+    name: "Change folder (current: All folders (filtered))",
+  });
+
+  // Assert
+  expect({
+    accessibleName: trigger.getAttribute("aria-label"),
+    hasTotalCount: trigger.textContent?.includes("3 meetings"),
+  }).toEqual({
+    accessibleName: "Change folder (current: All folders (filtered))",
+    hasTotalCount: false,
+  });
 });
