@@ -73,8 +73,7 @@ GPU host writes notes with Ollama, and the VM's standby worker with Claude.
 
 ## 2. A Windows PC
 
-Skip this step on a native Linux machine. Run the PowerShell commands as an administrator. These
-steps were not tested on a Windows PC.
+Skip this step on a native Linux machine. Run the PowerShell commands as an administrator.
 
 1. Install the current NVIDIA driver for Windows from nvidia.com. It gives WSL2 access to the GPU.
    Do not install an NVIDIA driver inside the distribution.
