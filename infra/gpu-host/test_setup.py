@@ -12,6 +12,7 @@ SECRETS = ("asr-secret-1", "notes-secret-2", "hf_token3")
 CUDA = "compose.yaml:compose.cuda.yaml:compose.gpu-host.yaml"
 CPU = "compose.yaml:compose.gpu-host.yaml:compose.gpu-host.cpu.yaml"
 BOOT = "\n[boot]\ncommand=service docker start\n"
+CUT_OFF = "\n[automount]\nenabled=false\n\n[interop]\nenabled=false\nappendWindowsPath=false\n"
 WSL = "5.15.167.4-microsoft-standard-WSL2"
 
 # Each stub logs its call; whadio-gpu exists while $STATE/user does.
@@ -53,6 +54,10 @@ class GpuHost:
     def wsl_conf(self) -> Path:
         return self.root / "wsl.conf"
 
+    @property
+    def wsl_lib(self) -> Path:
+        return self.root / "wsl-lib"
+
     def run(
         self, *arguments: str, stdin: str = "\n".join(SECRETS), **env: str
     ) -> subprocess.CompletedProcess[str]:
@@ -65,6 +70,7 @@ class GpuHost:
                 "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 "GPU_HOST_ROOT": str(self.home),
                 "GPU_HOST_WSL_CONF": str(self.wsl_conf),
+                "GPU_HOST_WSL_LIB": str(self.wsl_lib),
                 "LOG": str(self.root / "log"),
                 "STATE": str(self.root),
             },
@@ -251,6 +257,22 @@ def test_install_runs_on_the_gpu_only_when_docker_can_use_it(
     assert initialised.settings()["COMPOSE_FILE"] == files
 
 
+def test_install_finds_nvidia_smi_in_the_wsl_folder_that_sudo_leaves_off_the_path(
+    initialised: GpuHost,
+) -> None:
+    # Arrange
+    initialised.wsl_lib.mkdir()
+    nvidia_smi = initialised.wsl_lib / "nvidia-smi"
+    nvidia_smi.write_text("#!/bin/sh\nexit 0")
+    nvidia_smi.chmod(0o755)
+
+    # Act
+    initialised.run("install", RUNTIMES='{"nvidia":{},"runc":{}}')
+
+    # Assert
+    assert initialised.settings()["COMPOSE_FILE"] == CUDA
+
+
 def test_install_with_systemd_starts_docker_at_boot(initialised: GpuHost) -> None:
     # Act
     initialised.run("install")
@@ -271,14 +293,25 @@ def test_install_in_wsl_without_systemd_starts_docker_from_wsl_conf(initialised:
     assert initialised.wsl_conf.read_text() == "[user]\ndefault=owner\n" + BOOT
 
 
-def test_install_in_a_dedicated_wsl_distro_cuts_it_off_windows(initialised: GpuHost) -> None:
+@pytest.mark.parametrize(
+    ("pid1", "wsl_conf"), [("init", BOOT + CUT_OFF), ("systemd", CUT_OFF)], ids=["init", "systemd"]
+)
+def test_install_in_a_dedicated_wsl_distro_cuts_it_off_windows(
+    initialised: GpuHost, pid1: str, wsl_conf: str
+) -> None:
     # Act
-    initialised.run("install", "--dedicated-wsl-distro", PID1="init", KERNEL=WSL)
+    initialised.run("install", "--dedicated-wsl-distro", PID1=pid1, KERNEL=WSL)
 
     # Assert
-    assert initialised.wsl_conf.read_text() == (
-        BOOT + "\n[automount]\nenabled=false\n\n[interop]\nenabled=false\nappendWindowsPath=false\n"
-    )
+    assert initialised.wsl_conf.read_text() == wsl_conf
+
+
+def test_dedicated_wsl_distro_with_systemd_asks_for_a_wsl_restart(initialised: GpuHost) -> None:
+    # Act
+    result = initialised.run("install", "--dedicated-wsl-distro", KERNEL=WSL)
+
+    # Assert
+    assert "Run 'wsl --shutdown'" in result.stdout
 
 
 def test_dedicated_wsl_distro_flag_outside_wsl_is_refused(initialised: GpuHost) -> None:

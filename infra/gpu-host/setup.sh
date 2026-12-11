@@ -11,6 +11,8 @@ set -euo pipefail
 
 readonly ROOT=${GPU_HOST_ROOT:-/opt/whadio-gpu-host}
 readonly WSL_CONF=${GPU_HOST_WSL_CONF:-/etc/wsl.conf}
+# WSL keeps nvidia-smi here, on a login shell's PATH but not on the PATH sudo gives this script.
+readonly WSL_LIB=${GPU_HOST_WSL_LIB:-/usr/lib/wsl/lib}
 readonly REPOSITORY=${GPU_HOST_REPOSITORY:-https://github.com/ukma-fin-ssdm-2026/Whadio.git}
 readonly ENV_FILE=$ROOT/.env
 readonly SERVICE_USER=whadio-gpu
@@ -175,7 +177,7 @@ check_docker() {
 }
 
 start_docker_at_boot() {
-    local wsl=false
+    local wsl=false wsl_conf_changed=false
     if [[ $(uname -r) == *[Mm]icrosoft* ]]; then wsl=true; fi
     if [[ $1 == true && $wsl == false ]]; then
         echo "--dedicated-wsl-distro applies only inside WSL" >&2
@@ -185,13 +187,17 @@ start_docker_at_boot() {
         systemctl enable --now docker.service
     elif [[ $wsl == true ]]; then
         wsl_section boot "command=service docker start"
-        if [[ $1 == true ]]; then
-            wsl_section automount "enabled=false"
-            wsl_section interop "enabled=false" "appendWindowsPath=false"
-        fi
-        echo "Run 'wsl --shutdown' in Windows and start the distro again, so that $WSL_CONF applies"
+        wsl_conf_changed=true
     else
         echo "Make this system's init start Docker at boot: Docker then starts the GPU host again"
+    fi
+    if [[ $1 == true ]]; then
+        wsl_section automount "enabled=false"
+        wsl_section interop "enabled=false" "appendWindowsPath=false"
+        wsl_conf_changed=true
+    fi
+    if [[ $wsl_conf_changed == true ]]; then
+        echo "Run 'wsl --shutdown' in Windows and start the distro again, so that $WSL_CONF applies"
     fi
 }
 
@@ -229,7 +235,7 @@ as_service() {
 
 compose_files() {
     local runtimes devices
-    if nvidia-smi > /dev/null 2>&1; then
+    if nvidia-smi > /dev/null 2>&1 || "$WSL_LIB/nvidia-smi" > /dev/null 2>&1; then
         runtimes=$(docker info --format '{{json .Runtimes}}' 2> /dev/null || true)
         devices=$(nvidia-ctk cdi list 2> /dev/null || true)
         if [[ $runtimes == *'"nvidia"'* || $devices == *nvidia.com/gpu=* ]]; then
@@ -239,6 +245,8 @@ compose_files() {
         fi
         echo "Docker has no NVIDIA runtime or CDI device: install the NVIDIA Container Toolkit" \
             "to use the GPU; running on the CPU" >&2
+    else
+        echo "No NVIDIA GPU found: the ASR worker and Ollama use the CPU" >&2
     fi
     echo compose.yaml:compose.gpu-host.yaml:compose.gpu-host.cpu.yaml
 }
