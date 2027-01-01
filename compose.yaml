@@ -45,7 +45,7 @@ x-runtime: &runtime
 
 services:
   postgres:
-    image: postgres:18.6-trixie
+    image: postgres:19.0-trixie
     profiles: [core, dev]
     logging: *logging
     environment:
@@ -64,7 +64,7 @@ services:
       test: [CMD-SHELL, pg_isready -h 127.0.0.1 -U postgres -d whadio]
 
   rabbitmq:
-    image: rabbitmq:4.4.0-management
+    image: rabbitmq:4.4.1-management
     profiles: [core, dev]
     logging: *logging
     # The broker stores its data under the node name, which comes from the hostname.
@@ -84,7 +84,7 @@ services:
 
   # Runs once before the workers start and gives each of them a broker user of its own.
   rabbitmq-users:
-    image: rabbitmq:4.4.0-management
+    image: rabbitmq:4.4.1-management
     profiles: [core, dev]
     logging: *logging
     entrypoint: [sh, /users.sh]
@@ -105,7 +105,7 @@ services:
       - ./infra/rabbitmq/users.sh:/users.sh:ro
 
   seaweedfs:
-    image: chrislusf/seaweedfs:4.55
+    image: chrislusf/seaweedfs:4.59
     profiles: [storage]
     logging: *logging
     # Without credentials SeaweedFS serves every bucket anonymously, so the keys are mandatory.
@@ -123,7 +123,7 @@ services:
       test: [CMD, curl, -fsS, -o, /dev/null, http://localhost:8333/healthz]
 
   mailpit:
-    image: axllent/mailpit:v1.34.0
+    image: axllent/mailpit:v1.35.1
     profiles: [dev]
     logging: *logging
     ports:
